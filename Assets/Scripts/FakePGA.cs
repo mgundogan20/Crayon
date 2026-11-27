@@ -87,6 +87,9 @@ public class FakePGA : MonoBehaviour
     }
 
     void Frame(){
+        CheckCameraMoved();
+        if (AccumulationFull && !resetAccumulation) return; // image already converged to the cap
+
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         RTRay[,] rays = GeneratePrimaries(rtCam, fov, X_res, Y_res);
 
@@ -256,9 +259,26 @@ public class FakePGA : MonoBehaviour
 
     // Debug: one pixel per ray drawn over the Game view
     Texture2D debugTex;
-    public int accumFrames = 2;
-    Color[] accum;      // running sum of the current batch
+    public int accumFrames = 0;
+    Color[] accum;      // running sum since the last reset
+    Color[] display;    // accum / accumCount, uploaded to debugTex
     int accumCount = 0;
+    bool resetAccumulation = true;
+    Vector3 lastCameraPosition;
+    Quaternion lastCameraRotation;
+
+    bool AccumulationFull => accumFrames > 0 && accumCount >= accumFrames;
+
+    void CheckCameraMoved()
+    {
+        Transform cameraTransform = rtCam.transform;
+        if (cameraTransform.position != lastCameraPosition || cameraTransform.rotation != lastCameraRotation)
+        {
+            lastCameraPosition = cameraTransform.position;
+            lastCameraRotation = cameraTransform.rotation;
+            resetAccumulation = true;
+        }
+    }
 
     void RenderFrame(RTRay[,] rays)
     {
@@ -268,7 +288,14 @@ public class FakePGA : MonoBehaviour
             debugTex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             debugTex.filterMode = FilterMode.Point;
             accum = new Color[w * h];   // zero-filled by default
+            display = new Color[w * h];
+            resetAccumulation = true;
+        }
+        if (resetAccumulation)
+        {
+            System.Array.Clear(accum, 0, accum.Length);
             accumCount = 0;
+            resetAccumulation = false;
         }
 
         Vector3 c;
@@ -280,19 +307,14 @@ public class FakePGA : MonoBehaviour
                 accum[y * w + x] += new Color(c.x, c.y, c.z, 1.0f);
             }
         }
+        accumCount++;
 
-        if (++accumCount < accumFrames)
-            return;
-
-        // Batch complete: show the average, then start a new batch
-        float inv = 1.0f / accumCount;
-        for (int i = 0; i < accum.Length; i++)
-            accum[i] *= inv;
-        debugTex.SetPixels(accum);
+        // Show the running average
+        float inverseCount = 1.0f / accumCount;
+        for (int pixel = 0; pixel < accum.Length; pixel++)
+            display[pixel] = accum[pixel] * inverseCount;
+        debugTex.SetPixels(display);
         debugTex.Apply();
-
-        System.Array.Clear(accum, 0, accum.Length);
-        accumCount = 0;
     }
 
     void OnGUI()
