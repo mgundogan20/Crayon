@@ -1,0 +1,198 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2d3748"/>
+    </marker>
+    <style>
+      .title { font-size: 20px; font-weight: 600; fill: #1a202c; }
+      .lvl0 { fill: #f7fafc; stroke: #4a5568; stroke-width: 2; }
+      .lvl1 { fill: #ebf4ff; stroke: #2b6cb0; stroke-width: 2; }
+      .lvl2 { fill: #f0fff4; stroke: #2f855a; stroke-width: 2; }
+      .unit { fill: #ffffff; stroke: #4a5568; stroke-width: 1.5; }
+      .sub  { fill: #fffaf0; stroke: #b7791f; stroke-width: 1.2; }
+      .mem  { fill: #faf5ff; stroke: #6b46c1; stroke-width: 1.5; }
+      .host { fill: #edf2f7; stroke: #2d3748; stroke-width: 1.5; stroke-dasharray: 5 3; }
+      .arith { fill: #f7fafc; stroke: #718096; stroke-width: 1.2; stroke-dasharray: 4 3; }
+      .boxlabel { font-size: 15px; font-weight: 700; fill: #1a202c; }
+      .file { font-size: 12px; fill: #4a5568; font-family: Consolas, Menlo, monospace; }
+      .name { font-size: 14px; font-weight: 700; fill: #1a202c; font-family: Consolas, Menlo, monospace; }
+      .subname { font-size: 12.5px; font-weight: 700; fill: #744210; font-family: Consolas, Menlo, monospace; }
+      .desc { font-size: 12px; fill: #2d3748; }
+      .note { font-size: 11.5px; fill: #4a5568; font-style: italic; }
+      .edge { fill: none; stroke: #2d3748; stroke-width: 1.6; marker-end: url(#arrow); }
+      .edge2 { fill: none; stroke: #2d3748; stroke-width: 1.6; marker-end: url(#arrow); marker-start: url(#arrow); }
+      .elabel { font-size: 11px; fill: #2d3748; font-weight: 600; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="900" fill="#ffffff"/>
+  <text x="20" y="30" class="title">Crayon FPGA accelerator: module hierarchy (boxes inside boxes) and main data paths (arrows)</text>
+
+  <!-- Host -->
+  <rect x="10" y="355" width="88" height="130" rx="8" class="host"/>
+  <text x="54" y="395" text-anchor="middle" class="boxlabel">Host PC</text>
+  <text x="54" y="415" text-anchor="middle" class="desc">USB-UART</text>
+  <text x="54" y="431" text-anchor="middle" class="desc">3 Mbaud</text>
+  <text x="54" y="455" text-anchor="middle" class="note">fpga_render.py</text>
+
+  <!-- top -->
+  <rect x="110" y="45" width="1080" height="845" rx="12" class="lvl0"/>
+  <text x="125" y="70" class="boxlabel">top</text>
+  <text x="160" y="70" class="file">top.v  (board pins, LEDs)</text>
+
+  <rect x="128" y="370" width="142" height="48" rx="6" class="unit"/>
+  <text x="199" y="391" text-anchor="middle" class="name">uart_rx</text>
+  <text x="199" y="408" text-anchor="middle" class="file">system/uart_rx.v</text>
+  <rect x="128" y="430" width="142" height="48" rx="6" class="unit"/>
+  <text x="199" y="451" text-anchor="middle" class="name">uart_tx</text>
+  <text x="199" y="468" text-anchor="middle" class="file">system/uart_tx.v</text>
+
+  <!-- rt_system -->
+  <rect x="290" y="80" width="890" height="800" rx="12" class="lvl1"/>
+  <text x="305" y="104" class="boxlabel">rt_system</text>
+  <text x="390" y="104" class="file">system/rt_system.v  (everything but the UART pins)</text>
+
+  <rect x="308" y="120" width="194" height="82" rx="6" class="unit"/>
+  <text x="405" y="141" text-anchor="middle" class="name">uart_parser</text>
+  <text x="405" y="158" text-anchor="middle" class="file">system/uart_parser.v</text>
+  <text x="405" y="176" text-anchor="middle" class="desc">load · fetch · render</text>
+  <text x="405" y="192" text-anchor="middle" class="desc">read frame · status</text>
+
+  <rect x="308" y="235" width="194" height="265" rx="8" fill="none" stroke="#6b46c1" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <text x="318" y="254" class="desc" font-weight="700">scene memories (block RAM)</text>
+  <rect x="320" y="265" width="170" height="62" rx="6" class="mem"/>
+  <text x="405" y="285" text-anchor="middle" class="name">bvh_mem</text>
+  <text x="405" y="301" text-anchor="middle" class="file">memory/bvh_mem.v</text>
+  <text x="405" y="318" text-anchor="middle" class="desc">2 nodes per clock (A + B)</text>
+  <rect x="320" y="337" width="170" height="78" rx="6" class="mem"/>
+  <text x="405" y="357" text-anchor="middle" class="name">tri_mem</text>
+  <text x="405" y="373" text-anchor="middle" class="file">memory/tri_mem.v</text>
+  <text x="405" y="390" text-anchor="middle" class="desc">1 triangle per clock</text>
+  <text x="405" y="406" text-anchor="middle" class="note">port B → shading, lights</text>
+  <rect x="320" y="425" width="170" height="62" rx="6" class="mem"/>
+  <text x="405" y="445" text-anchor="middle" class="name">mat_mem</text>
+  <text x="405" y="461" text-anchor="middle" class="file">memory/mat_mem.v</text>
+  <text x="405" y="478" text-anchor="middle" class="desc">16 materials (readback)</text>
+
+  <!-- rt_core -->
+  <rect x="522" y="118" width="645" height="750" rx="12" class="lvl2"/>
+  <text x="537" y="142" class="boxlabel">rt_core</text>
+  <text x="602" y="142" class="file">core/rt_core.v  (render parameters, status)</text>
+
+  <rect x="540" y="158" width="300" height="108" rx="6" class="unit"/>
+  <text x="690" y="179" text-anchor="middle" class="name">rt_scheduler</text>
+  <text x="690" y="195" text-anchor="middle" class="file">core/rt_scheduler.v</text>
+  <text x="690" y="214" text-anchor="middle" class="desc">32 ray slots, one pixel each:</text>
+  <text x="690" y="230" text-anchor="middle" class="desc">generate → (trace → shade → shadow) × bounces → write</text>
+  <text x="690" y="252" text-anchor="middle" class="note">4 round-robin arbiters (rt_rr_arb)</text>
+
+  <rect x="858" y="158" width="140" height="48" rx="6" class="unit"/>
+  <text x="928" y="178" text-anchor="middle" class="name">rt_mat_cache</text>
+  <text x="928" y="196" text-anchor="middle" class="desc">materials, 4 read ports</text>
+  <rect x="1010" y="158" width="140" height="48" rx="6" class="unit"/>
+  <text x="1080" y="178" text-anchor="middle" class="name">rt_light_builder</text>
+  <text x="1080" y="196" text-anchor="middle" class="desc">emissive tris + centroids</text>
+  <rect x="858" y="218" width="140" height="44" rx="6" class="mem"/>
+  <text x="928" y="237" text-anchor="middle" class="name">frame buffer</text>
+  <text x="928" y="253" text-anchor="middle" class="file">rt_frame_accum 16K × 3×16b</text>
+  <rect x="1010" y="218" width="140" height="44" rx="6" class="mem"/>
+  <text x="1080" y="237" text-anchor="middle" class="name">light list</text>
+  <text x="1080" y="253" text-anchor="middle" class="file">rt_dpram</text>
+
+  <!-- rt_traversal -->
+  <rect x="540" y="310" width="300" height="370" rx="8" class="unit"/>
+  <text x="555" y="332" class="name">rt_traversal</text>
+  <text x="555" y="348" class="file">traversal/rt_traversal.v</text>
+  <text x="555" y="364" class="desc">multithreaded BVH closest-hit engine</text>
+
+  <rect x="556" y="378" width="268" height="46" rx="5" class="sub"/>
+  <text x="566" y="397" class="subname">rt_ray_inv  (3 × rt_recip)</text>
+  <text x="566" y="414" class="desc">1 / direction, once per ray</text>
+  <rect x="556" y="434" width="130" height="58" rx="5" class="sub"/>
+  <text x="621" y="453" text-anchor="middle" class="subname">aabb_intersect</text>
+  <text x="621" y="469" text-anchor="middle" class="desc">slab test</text>
+  <text x="621" y="484" text-anchor="middle" class="desc">child A</text>
+  <rect x="694" y="434" width="130" height="58" rx="5" class="sub"/>
+  <text x="759" y="453" text-anchor="middle" class="subname">aabb_intersect</text>
+  <text x="759" y="469" text-anchor="middle" class="desc">slab test</text>
+  <text x="759" y="484" text-anchor="middle" class="desc">child B</text>
+  <rect x="556" y="502" width="268" height="46" rx="5" class="sub"/>
+  <text x="566" y="521" class="subname">moller_trumbore_q16  (rt_recip)</text>
+  <text x="566" y="538" class="desc">ray/triangle test, 1 per clock</text>
+  <rect x="556" y="558" width="268" height="34" rx="5" class="sub"/>
+  <text x="566" y="580" class="subname">closest_hit_q16</text>
+  <text x="700" y="580" class="desc">keep the nearest hit</text>
+  <rect x="556" y="602" width="268" height="34" rx="5" class="mem"/>
+  <text x="566" y="624" class="desc" font-weight="700">per-slot stacks (BRAM, 32 × 32)</text>
+  <text x="556" y="662" class="note">per clock: 1 box step, 1 triangle step, 1 pop</text>
+
+  <!-- rt_shade -->
+  <rect x="858" y="310" width="292" height="370" rx="8" class="unit"/>
+  <text x="873" y="332" class="name">rt_shade</text>
+  <text x="873" y="348" class="file">shading/rt_shade.v</text>
+  <text x="873" y="364" class="desc">ray generation + shading, 1 ray per clock</text>
+
+  <rect x="874" y="378" width="260" height="34" rx="5" class="sub"/>
+  <text x="884" y="400" class="subname">3 × rt_hash</text>
+  <text x="980" y="400" class="desc">random numbers</text>
+  <rect x="874" y="420" width="260" height="34" rx="5" class="sub"/>
+  <text x="884" y="442" class="subname">2 × rt_blocknorm3</text>
+  <text x="1030" y="442" class="desc">edge scaling</text>
+  <rect x="874" y="462" width="260" height="62" rx="5" class="sub"/>
+  <text x="884" y="481" class="subname">3 × rt_normalize3  (rt_rsqrt)</text>
+  <text x="884" y="498" class="desc">shading normal · face normal</text>
+  <text x="884" y="514" class="desc">direction to the light</text>
+  <rect x="874" y="532" width="260" height="62" rx="5" class="sub"/>
+  <text x="884" y="551" class="subname">rt_perturb  (rt_recip, rt_rsqrt)</text>
+  <text x="884" y="568" class="desc">jitter the next ray in a cone</text>
+  <text x="884" y="584" class="file">shading/rt_perturb.v</text>
+  <rect x="874" y="602" width="260" height="34" rx="5" class="sub"/>
+  <text x="884" y="624" class="subname">cone + azimuth tables</text>
+  <text x="1046" y="624" class="file">rt_luts.v</text>
+  <text x="874" y="662" class="note">primary rays reuse the normalize + jitter stages</text>
+
+  <!-- arith -->
+  <rect x="540" y="698" width="610" height="76" rx="8" class="arith"/>
+  <text x="555" y="719" class="desc" font-weight="700">arith/ — building blocks used inside every unit above</text>
+  <text x="555" y="740" class="file">rt_prims.v: rt_mul (pipelined DSP multiply) · rt_delay · rt_vdelay · rt_rr_arb</text>
+  <text x="555" y="759" class="file">rt_recip.v · rt_rsqrt.v (table + Newton-Raphson) · rt_luts.v (generated ROMs)</text>
+
+  <text x="540" y="800" class="desc" font-weight="700">Implemented: 100 MHz · 41.5k LUTs · 234 / 240 DSPs · 108.5 / 135 block RAM tiles</text>
+  <text x="540" y="820" class="note">Inside each box: the module name, its file under FPGA/FPGA.srcs/sources_1/new/, and its job.</text>
+  <text x="540" y="838" class="note">Orange boxes are submodules of rt_traversal / rt_shade; purple boxes are memories.</text>
+
+  <!-- ===================== edges ===================== -->
+  <!-- host <-> UART -->
+  <path class="edge" d="M98 394 H126"/>
+  <path class="edge" d="M128 454 H100"/>
+  <!-- uart_rx -> parser, parser -> uart_tx -->
+  <path class="edge" d="M270 394 H281 V145 H306"/>
+  <text x="228" y="364" class="elabel">bytes</text>
+  <path class="edge" d="M308 180 H296 V454 H272"/>
+  <!-- parser -> scene memories -->
+  <path class="edge" d="M405 202 V233"/>
+  <text x="412" y="223" class="elabel">load</text>
+  <!-- parser <-> core -->
+  <path class="edge2" d="M504 160 H538"/>
+  <text x="505" y="152" class="elabel">render</text>
+  <text x="505" y="180" class="elabel">status,</text>
+  <text x="505" y="193" class="elabel">frame</text>
+  <!-- memories -> traversal -->
+  <path class="edge" d="M490 296 H512 V455 H554"/>
+    <path class="edge" d="M490 375 H504 V525 H554"/>
+    <!-- scheduler <-> traversal -->
+  <path class="edge" d="M640 266 V308"/>
+  <text x="560" y="292" class="elabel">start ray</text>
+  <path class="edge" d="M760 310 V268"/>
+  <text x="767" y="292" class="elabel">closest hit</text>
+  <!-- scheduler <-> shade -->
+  <path class="edge" d="M800 266 V280 H930 V308"/>
+  <text x="868" y="276" class="elabel">shade job</text>
+  <path class="edge" d="M1120 310 V290 H820 V268"/>
+  <text x="937" y="303" class="elabel">next ray, shadow ray</text>
+  <!-- scheduler -> frame buffer -->
+  <path class="edge" d="M840 240 H856"/>
+  <!-- light builder -> light list -> shade -->
+  <path class="edge" d="M1080 206 V216"/>
+  <path class="edge" d="M1060 262 V308"/>
+</svg>

@@ -1,0 +1,41 @@
+# RTL sources of the accelerator, relative to FPGA/FPGA.srcs/sources_1/new/.
+# The single list used by vivadoSynth.tcl, the Verilator runners (FPGA/testcases), and
+# FPGA.xpr (regenerate it with `python FPGA/update_xpr.py` after editing this file).
+top.v
+
+# system: host I/O and the system wrapper
+system/rt_system.v
+system/uart_rx.v
+system/uart_tx.v
+system/uart_parser.v
+
+# memory: scene memories and generic RAM
+memory/bvh_mem.v
+memory/tri_mem.v
+memory/mat_mem.v
+memory/rt_dpram.v
+memory/rt_frame_accum.v
+
+# core: accelerator control
+core/rt_core.v
+core/rt_scheduler.v
+core/rt_light_builder.v
+core/rt_mat_cache.v
+
+# traversal: BVH traversal engine and intersection units
+traversal/rt_traversal.v
+traversal/aabb_intersect_q16.v
+traversal/moller_trumbore_q16.v
+traversal/closest_hit_q16.v
+
+# shading: ray generation and shading pipeline
+shading/rt_shade.v
+shading/rt_perturb.v
+shading/rt_normalize3.v
+shading/rt_hash.v
+
+# arith: shared arithmetic and generated tables
+arith/rt_prims.v
+arith/rt_recip.v
+arith/rt_rsqrt.v
+arith/rt_luts.v

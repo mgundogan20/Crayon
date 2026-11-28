@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1150" height="720" viewBox="0 0 1150 720" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2d3748"/>
+    </marker>
+    <style>
+      .t { font-size: 21px; font-weight: 600; fill: #1a202c; }
+      .h { font-size: 16px; font-weight: 700; fill: #1a202c; }
+      .m { font-size: 13px; fill: #2d3748; }
+      .s { font-size: 12px; fill: #4a5568; }
+      .code { font-size: 12px; fill: #718096; font-family: Consolas, Menlo, monospace; }
+      .spot { stroke: #a0aec0; stroke-width: 1; }
+      .cell { fill: #ffffff; stroke: #a0aec0; stroke-width: 1; }
+      .tok { font-size: 11px; font-weight: 700; fill: #ffffff; }
+      .arrow { fill: none; stroke: #2d3748; stroke-width: 2; marker-end: url(#a); }
+      .chip { fill: #ffffff; stroke-width: 1.8; }
+    </style>
+  </defs>
+  <rect width="1150" height="720" fill="#ffffff"/>
+  <text x="24" y="36" class="t">Two shared assembly lines, 32 pixels in progress</text>
+  <text x="24" y="60" class="m">There is one shading line and one hit-finding line. Every pixel uses both, many times, taking turns with the other pixels.</text>
+
+  <!-- parking lot -->
+  <rect x="24" y="84" width="318" height="408" rx="12" fill="#f7fafc" stroke="#4a5568" stroke-width="2"/>
+  <text x="40" y="110" class="h">Waiting area: 32 pixel spots</text>
+  <text x="40" y="128" class="code">rt_scheduler</text>
+  <!-- 8 x 4 spots -->
+  <g>
+    <rect x="44"  y="144" width="30" height="30" rx="5" fill="#fefcbf" class="spot"/>
+    <rect x="80"  y="144" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="116" y="144" width="30" height="30" rx="5" fill="#fefcbf" class="spot"/>
+    <rect x="152" y="144" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="188" y="144" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="224" y="144" width="30" height="30" rx="5" fill="#fefcbf" class="spot"/>
+    <rect x="260" y="144" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="296" y="144" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="44"  y="180" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="80"  y="180" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="116" y="180" width="30" height="30" rx="5" fill="#fefcbf" class="spot"/>
+    <rect x="152" y="180" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="188" y="180" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="224" y="180" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="260" y="180" width="30" height="30" rx="5" fill="#fefcbf" class="spot"/>
+    <rect x="296" y="180" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="44"  y="216" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="80"  y="216" width="30" height="30" rx="5" fill="#fefcbf" class="spot"/>
+    <rect x="116" y="216" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="152" y="216" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="188" y="216" width="30" height="30" rx="5" fill="#fefcbf" class="spot"/>
+    <rect x="224" y="216" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="260" y="216" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="296" y="216" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="44"  y="252" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="80"  y="252" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="116" y="252" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="152" y="252" width="30" height="30" rx="5" fill="#fefcbf" class="spot"/>
+    <rect x="188" y="252" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="224" y="252" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="260" y="252" width="30" height="30" rx="5" fill="#ffffff" class="spot"/>
+    <rect x="296" y="252" width="30" height="30" rx="5" fill="#fefcbf" class="spot"/>
+  </g>
+  <rect x="44" y="298" width="16" height="16" rx="3" fill="#fefcbf" class="spot"/>
+  <text x="66" y="311" class="s">waiting for its turn on a line</text>
+  <rect x="44" y="322" width="16" height="16" rx="3" fill="#ffffff" class="spot"/>
+  <text x="66" y="335" class="s">currently riding one of the lines</text>
+  <text x="40" y="368" class="m">Each spot remembers one pixel:</text>
+  <text x="40" y="386" class="m">where its ray is and where it points,</text>
+  <text x="40" y="404" class="m">and the color it has collected so far.</text>
+  <text x="40" y="436" class="m"><tspan font-weight="700">Taking turns:</tspan> if several pixels want</text>
+  <text x="40" y="454" class="m">the same line on the same clock, one boards;</text>
+  <text x="40" y="472" class="m">the others go next, in rotating order.</text>
+
+  <!-- shading line -->
+  <rect x="420" y="84" width="700" height="150" rx="12" fill="#fffaf0" stroke="#b7791f" stroke-width="2"/>
+  <text x="438" y="110" class="h">Shading line</text>
+  <text x="550" y="110" class="code">rt_shade</text>
+  <text x="438" y="130" class="m">makes camera rays, colors hits, aims the shadow ray and the next bounce</text>
+  <g>
+    <rect x="440" y="146" width="52" height="40" class="cell"/><rect x="492" y="146" width="52" height="40" class="cell"/>
+    <rect x="544" y="146" width="52" height="40" class="cell"/><rect x="596" y="146" width="52" height="40" class="cell"/>
+    <rect x="648" y="146" width="52" height="40" class="cell"/><rect x="700" y="146" width="52" height="40" class="cell"/>
+    <rect x="752" y="146" width="52" height="40" class="cell"/><rect x="804" y="146" width="52" height="40" class="cell"/>
+    <rect x="856" y="146" width="52" height="40" class="cell"/><rect x="908" y="146" width="52" height="40" class="cell"/>
+    <rect x="960" y="146" width="52" height="40" class="cell"/><rect x="1012" y="146" width="52" height="40" class="cell"/>
+    <rect x="1064" y="146" width="40" height="40" fill="#f7fafc" stroke="#a0aec0"/>
+    <text x="1084" y="171" text-anchor="middle" class="s">…</text>
+  </g>
+  <circle cx="466" cy="166" r="14" fill="#dd6b20"/><text x="466" y="170" text-anchor="middle" class="tok">P9</text>
+  <circle cx="622" cy="166" r="14" fill="#dd6b20"/><text x="622" y="170" text-anchor="middle" class="tok">P4</text>
+  <circle cx="674" cy="166" r="14" fill="#dd6b20"/><text x="674" y="170" text-anchor="middle" class="tok">P21</text>
+  <circle cx="882" cy="166" r="14" fill="#dd6b20"/><text x="882" y="170" text-anchor="middle" class="tok">P2</text>
+  <text x="438" y="208" class="s">A pixel steps on at the left and moves one station per clock; it comes off 94 clocks later.</text>
+  <text x="438" y="224" class="s">A new pixel can step on every clock, so many pixels are inside at once, each at a different station.</text>
+
+  <!-- hit-finding line -->
+  <rect x="420" y="272" width="700" height="150" rx="12" fill="#ebf8ff" stroke="#2b6cb0" stroke-width="2"/>
+  <text x="438" y="298" class="h">Hit-finding line</text>
+  <text x="575" y="298" class="code">rt_traversal</text>
+  <text x="438" y="318" class="m">finds the nearest triangle a ray hits, by following the scene's tree of boxes</text>
+  <g>
+    <rect x="440" y="334" width="52" height="40" class="cell"/><rect x="492" y="334" width="52" height="40" class="cell"/>
+    <rect x="544" y="334" width="52" height="40" class="cell"/><rect x="596" y="334" width="52" height="40" class="cell"/>
+    <rect x="648" y="334" width="52" height="40" class="cell"/><rect x="700" y="334" width="52" height="40" class="cell"/>
+    <rect x="752" y="334" width="52" height="40" class="cell"/><rect x="804" y="334" width="52" height="40" class="cell"/>
+    <rect x="856" y="334" width="52" height="40" class="cell"/><rect x="908" y="334" width="52" height="40" class="cell"/>
+    <rect x="960" y="334" width="52" height="40" class="cell"/><rect x="1012" y="334" width="52" height="40" class="cell"/>
+    <rect x="1064" y="334" width="40" height="40" fill="#f7fafc" stroke="#a0aec0"/>
+    <text x="1084" y="359" text-anchor="middle" class="s">…</text>
+  </g>
+  <circle cx="518" cy="354" r="14" fill="#2b6cb0"/><text x="518" y="358" text-anchor="middle" class="tok">P13</text>
+  <circle cx="570" cy="354" r="14" fill="#2b6cb0"/><text x="570" y="358" text-anchor="middle" class="tok">P6</text>
+  <circle cx="726" cy="354" r="14" fill="#2b6cb0"/><text x="726" y="358" text-anchor="middle" class="tok">P30</text>
+  <circle cx="778" cy="354" r="14" fill="#2b6cb0"/><text x="778" y="358" text-anchor="middle" class="tok">P17</text>
+  <circle cx="986" cy="354" r="14" fill="#2b6cb0"/><text x="986" y="358" text-anchor="middle" class="tok">P1</text>
+  <text x="438" y="396" class="s">One ride checks one box (16 clocks) or one triangle (41 clocks). A pixel rides many times, box after box,</text>
+  <text x="438" y="412" class="s">until its nearest hit is found; between rides it waits in its spot while other pixels ride.</text>
+
+  <!-- arrows between the waiting area and the lines -->
+  <path class="arrow" d="M342 152 H418"/>
+  <text x="350" y="144" class="s">board</text>
+  <path class="arrow" d="M420 210 H344"/>
+  <text x="352" y="228" class="s">result back</text>
+  <path class="arrow" d="M342 340 H418"/>
+  <text x="350" y="332" class="s">board</text>
+  <path class="arrow" d="M420 398 H344"/>
+  <text x="352" y="416" class="s">result back</text>
+
+  <!-- finished image -->
+  <rect x="420" y="450" width="250" height="44" rx="8" fill="#faf5ff" stroke="#6b46c1" stroke-width="2"/>
+  <text x="545" y="470" text-anchor="middle" class="h">Finished image</text>
+  <text x="545" y="487" text-anchor="middle" class="code">frame buffer (sums N samples)</text>
+  <path class="arrow" d="M342 472 H418"/>
+  <text x="350" y="464" class="s">done</text>
+  <text x="690" y="470" class="s">When a pixel is finished, its spot is free and the next pixel of the image moves in.</text>
+  <text x="690" y="488" class="s">N samples: the frame runs N times (next seed each time), summed here.</text>
+
+  <!-- one pixel's trip -->
+  <rect x="24" y="520" width="1096" height="186" rx="12" fill="#ffffff" stroke="#cbd5e0" stroke-width="1.5"/>
+  <text x="40" y="548" class="h">One pixel's trip</text>
+  <text x="180" y="548" class="s">(each step is one ride on a line; steps 2–4 repeat for every bounce of the light path)</text>
+
+  <rect x="40" y="566" width="190" height="64" rx="8" class="chip" stroke="#b7791f"/>
+  <text x="135" y="590" text-anchor="middle" class="m" font-weight="700">1. Shading line</text>
+  <text x="135" y="608" text-anchor="middle" class="s">make the camera ray</text>
+  <rect x="270" y="566" width="190" height="64" rx="8" class="chip" stroke="#2b6cb0"/>
+  <text x="365" y="590" text-anchor="middle" class="m" font-weight="700">2. Hit-finding line</text>
+  <text x="365" y="608" text-anchor="middle" class="s">what does the ray hit?</text>
+  <rect x="500" y="566" width="200" height="64" rx="8" class="chip" stroke="#b7791f"/>
+  <text x="600" y="590" text-anchor="middle" class="m" font-weight="700">3. Shading line</text>
+  <text x="600" y="608" text-anchor="middle" class="s">add color, aim a shadow ray</text>
+  <text x="600" y="623" text-anchor="middle" class="s">and the next bounce</text>
+  <rect x="740" y="566" width="190" height="64" rx="8" class="chip" stroke="#2b6cb0"/>
+  <text x="835" y="590" text-anchor="middle" class="m" font-weight="700">4. Hit-finding line</text>
+  <text x="835" y="608" text-anchor="middle" class="s">is the light blocked?</text>
+  <rect x="970" y="566" width="135" height="64" rx="8" class="chip" stroke="#6b46c1"/>
+  <text x="1037" y="590" text-anchor="middle" class="m" font-weight="700">5. Write pixel</text>
+  <text x="1037" y="608" text-anchor="middle" class="s">to the image</text>
+  <path class="arrow" d="M230 598 H268"/>
+  <path class="arrow" d="M460 598 H498"/>
+  <path class="arrow" d="M700 598 H738"/>
+  <path class="arrow" d="M930 598 H968"/>
+  <path class="arrow" d="M835 630 V660 H365 V632"/>
+  <text x="520" y="676" class="s">next bounce: back to step 2 with the new ray (3 bounces by default)</text>
+  <text x="40" y="698" class="s">Between steps the pixel waits in its spot. While it waits, the lines are busy with other pixels; that overlap is where the speed comes from.</text>
+</svg>

@@ -24,11 +24,14 @@ NODE_ADDR_BYTES = 2
 TRI_ADDR_BYTES = 2
 MAT_ADDR_BYTES = 1
 
-# int32 left, right, id, morton; float3 center; float3 size
+# Record sizes match the accelerator's formats (see Assets/Scripts/FpgaProtocol.cs: geometry and
+# colors are Q16.16 fixed point). This smoke test only round-trips bytes, so it packs arbitrary
+# values with the same sizes; it does not render.
+# int32 left, right, id, morton; 6 x 4-byte min/max
 NODE_FMT = "<4i6f"
-# int32 material_id; float3 V0, E1, E2, N1, N2, N3
+# int32 material_id; 18 x 4-byte V0, E1, E2, N0, N1, N2
 TRI_FMT = "<i18f"
-# uint8 smoothness; float3 emission; float3 absorption
+# uint8 smoothness; 6 x 4-byte emission, diffuse
 MAT_FMT = "<B6f"
 
 NODE_BYTES = struct.calcsize(NODE_FMT)

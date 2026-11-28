@@ -19,12 +19,10 @@
 //
 //////////////////////////////////////////////////////////////////////////////////
 
-// Loads an arbitrary scene into `top` over its uart_rx pin and fetches every
-// record back over uart_tx, byte-comparing against what was sent. Mirrors
-// sceneloader_test.py. Every size/width below is a parameter mirroring
-// top.v's own parameter list and is passed straight through to the `top`
-// instance, so this testbench always tracks whatever top.v is configured
-// with instead of hardcoding byte counts.
+// Loads records into `top` over uart_rx and spot-checks first/middle/last
+// records over uart_tx. Mirrors sceneloader_test.py. Size and width parameters
+// mirror top.v so the testbench tracks its configuration instead of hardcoding
+// byte counts.
 
 module sceneloading_tb #(
     parameter integer mat_bytes          = 1+(3*4)+(3*4),                        // byte smoothness, float3 emission, float3 absorption
@@ -192,7 +190,12 @@ module sceneloading_tb #(
     // ------------------------------------------------------------------
     // Fetch + compare
     // ------------------------------------------------------------------
-    integer pass_count, fail_count;
+    integer pass_count, fail_count, load_done_count;
+
+    always @(posedge clk) begin
+        if (!rst && load_done_sig)
+            load_done_count <= load_done_count + 1;
+    end
 
     // Widest record this testbench ever needs to hold (mirrors uart_parser.v's
     // own MAX_BYTES calculation, so this tracks whichever of mat/tri/node_bytes
@@ -275,6 +278,7 @@ module sceneloading_tb #(
     initial begin
         pass_count = 0;
         fail_count = 0;
+        load_done_count = 0;
         tb_tx_line = 1'b1;   // idle high
         rst        = 1'b1;
 
@@ -319,6 +323,14 @@ module sceneloading_tb #(
         for (i = 0; i < TEST_TRI_COUNT;  i = i + 1) send_tri_record(tri_val[i]);
         for (i = 0; i < TEST_MAT_COUNT;  i = i + 1) send_mat_record(mat_val[i]);
 
+        if (load_done_count == 1) begin
+            $display("load_done pulse: OK");
+            pass_count = pass_count + 1;
+        end else begin
+            $display("load_done pulse count: expected 1, got %0d", load_done_count);
+            fail_count = fail_count + 1;
+        end
+
         // FETCH + compare: spot-check first/middle/last of each memory
         node_checks[0] = 0;
         node_checks[1] = TEST_NODE_COUNT/2;
@@ -362,7 +374,7 @@ module sceneloading_tb #(
         if (fail_count == 0)
             $display("ALL TESTS PASSED");
         else
-            $display("TESTS FAILED");
+            $fatal(1, "TESTS FAILED (%0d failures)", fail_count);
 
         $finish;
     end
@@ -371,9 +383,8 @@ module sceneloading_tb #(
     // Watchdog
     // ------------------------------------------------------------------
     initial begin
-        #2_000_000_000;   // 500ms; expected runtime is ~197ms, dominated by the full-capacity LOAD
-        $display("TIMEOUT: testbench did not finish in time");
-        $finish;
+        #2_000_000_000;   // 2s watchdog for the full-capacity load
+        $fatal(1, "TIMEOUT: testbench did not finish in time");
     end
 
 endmodule
