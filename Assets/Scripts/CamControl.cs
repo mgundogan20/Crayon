@@ -35,9 +35,10 @@ public class CamControl : MonoBehaviour
         transform.localRotation = Quaternion.Euler(rotationY, rotationX, 0.0f);
 
         // Movement Speed
-        float currentSpeed = keyboard.leftShiftKey.isPressed ? sprintSpeed : normalSpeed;
+        // Left Shift moves down, so sprint is on Left Ctrl
+        float currentSpeed = keyboard.leftCtrlKey.isPressed ? sprintSpeed : normalSpeed;
 
-        // WASD / Q / E Movement
+        // WASD / Q / E / Space / Shift Movement
         Vector3 moveInput = Vector3.zero;
         if (keyboard.wKey.isPressed) moveInput.z += 1.0f;
         if (keyboard.sKey.isPressed) moveInput.z -= 1.0f;
@@ -45,6 +46,8 @@ public class CamControl : MonoBehaviour
         if (keyboard.aKey.isPressed) moveInput.x -= 1.0f;
         if (keyboard.eKey.isPressed) moveInput.y += 1.0f;
         if (keyboard.qKey.isPressed) moveInput.y -= 1.0f;
+        if (keyboard.spaceKey.isPressed) moveInput.y += 1.0f;
+        if (keyboard.leftShiftKey.isPressed) moveInput.y -= 1.0f;
 
         Vector3 moveDirection = (transform.forward * moveInput.z + transform.right * moveInput.x + transform.up * moveInput.y).normalized;
         transform.position += moveDirection * currentSpeed * Time.deltaTime;

@@ -26,6 +26,7 @@ public class FakePGA : MonoBehaviour
     public Triangle[] all_tri = new Triangle[0];
     public int[] light_triangles = new int[0];
     public bool shadowRaysOn = true;
+    public bool useOccluded = true; // false: shadow rays use ClosestHit, as before Occluded existed
 
     // Primary ray settings
     public float fov;
@@ -138,32 +139,17 @@ public class FakePGA : MonoBehaviour
                     ray.origin = first_hit.position + (first_hit.surface_normal*1e-4f);
 
                     // Shadow ray to a random light
-                    if (shadowRaysOn){
+                    // Skipped when the surface absorbs everything: nothing it receives would reach the camera
+                    if (shadowRaysOn && ray.ray_col != Vector3.zero){
                         ref readonly Triangle light = ref all_tri[light_triangles[RandomIndex(light_triangles.Length)]];
-                        Vector3 toLight = light.V0 + (light.E1 + light.E2) / 3f - ray.origin; // centroid
+                        Vector3 toLight = light.V0 - ray.origin;
 
-                        float lightDistance = toLight.magnitude;
-                        Vector3 lightDirection = toLight / lightDistance;
+                        float lightDistance = Mathf.Sqrt(Vector3.Dot(toLight, toLight));
+                        Vector3 lightDirection = toLight * (1f / lightDistance);
                         float cosineToLight = Vector3.Dot(first_hit.shading_normal, lightDirection);
-                        if (cosineToLight > 0f){
-                            RTRay shadow;
-                            shadow.origin = ray.origin;
-                            shadow.direction = lightDirection;
-                            shadow.ray_col = Vector3.zero;
-                            shadow.accum_col = Vector3.zero;
 
-                            Hit blocker;
-                            blocker.surface_normal = Vector3.zero;
-                            blocker.shading_normal = Vector3.zero;
-                            blocker.material_id = light.material_id; // stays the light if nothing is hit
-                            blocker.position = Vector3.zero;
-                            blocker.distance = lightDistance * 1.001f; // slack so the light's own triangle is found
-                            bvh.ClosestHit(shadow, all_tri, ref blocker);
-
-                            // Lit unless the first thing on the way is a non-emissive surface
-                            if (RTObject.materials[blocker.material_id].emissionColor != Vector3.zero)
-                                ray.accum_col += Vector3.Scale(ray.ray_col, RTObject.materials[light.material_id].emissionColor) * cosineToLight;
-                        }
+                        if (cosineToLight > 0f && LightVisible(ray.origin, lightDirection, lightDistance, light.material_id))
+                            ray.accum_col += Vector3.Scale(ray.ray_col, RTObject.materials[light.material_id].emissionColor) * cosineToLight;
                     }
                     ray.direction -= first_hit.shading_normal * 2 * Vector3.Dot(ray.direction, first_hit.shading_normal);
                     ray.direction = PerturbDirection(ray.direction, (Mathf.PI/256f) * (0xFF - RTObject.materials[first_hit.material_id].smoothness));
@@ -172,6 +158,31 @@ public class FakePGA : MonoBehaviour
         });
 
         lastBounceMs = (float)stopwatch.Elapsed.TotalMilliseconds;
+    }
+
+    // Shadow test: true if nothing blocks the way from origin to a light lightDistance away
+    bool LightVisible(Vector3 origin, Vector3 direction, float lightDistance, int lightMaterialId)
+    {
+        // Any-hit: the ray stops just short of the light, so any hit on the way means it is blocked
+        if (useOccluded)
+            return !bvh.Occluded(origin, direction, all_tri, lightDistance * 0.999f);
+
+        // Closest-hit: lit unless the first thing on the way is a non-emissive surface
+        RTRay shadow;
+        shadow.origin = origin;
+        shadow.direction = direction;
+        shadow.ray_col = Vector3.zero;
+        shadow.accum_col = Vector3.zero;
+
+        Hit blocker;
+        blocker.surface_normal = Vector3.zero;
+        blocker.shading_normal = Vector3.zero;
+        blocker.material_id = lightMaterialId; // stays the light if nothing is hit
+        blocker.position = Vector3.zero;
+        blocker.distance = lightDistance * 1.001f; // slack so the light's own triangle is found
+        bvh.ClosestHit(shadow, all_tri, ref blocker);
+
+        return RTObject.materials[blocker.material_id].emissionColor != Vector3.zero;
     }
 
     // Möller–Trumbore, test only: returns true with distance t and barycentrics u, v when the
@@ -245,12 +256,11 @@ public class FakePGA : MonoBehaviour
                 direction /= direction.magnitude;
             
                 rays[cur_x, cur_y].origin = camera_origin;
-                rays[cur_x, cur_y].direction = PerturbDirection(direction, 0.001f);
+                rays[cur_x, cur_y].direction = PerturbDirection(direction, delta*0.5f);
 
                 
                 rays[cur_x, cur_y].ray_col = new Vector3(1, 1, 1);
-                rays[cur_x, cur_y].accum_col = new Vector3(0, 0, 0);
-            }
+                rays[cur_x, cur_y].accum_col = new Vector3(0, 0, 0);            }
         }
 
         lastPrimariesMs = (float)stopwatch.Elapsed.TotalMilliseconds;

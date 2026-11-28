@@ -251,6 +251,39 @@ public class BVH : MonoBehaviour
             best = FakePGA.MakeHit(in tris[bestTri], in ray, bestT, bestU, bestV);
     }
 
+    // Any-hit traversal for shadow rays: true as soon as any triangle is hit with
+    // EPSILON < t < maxDistance. Visit order doesn't matter, so there is no entry-distance
+    // stack and no child ordering; every box is clipped against the fixed maxDistance.
+    public bool Occluded(Vector3 origin, Vector3 direction, Triangle[] tris, float maxDistance)
+    {
+        const float EPSILON = 1e-7f;
+        if (nodes.Length == 0) return false;
+
+        Vector3 inverseDirection = new Vector3(SafeInv(direction.x), SafeInv(direction.y), SafeInv(direction.z));
+
+        System.Span<int> stack = stackalloc int[STACK_SIZE];
+        int stackPointer = 0;
+        stack[stackPointer++] = nodes.Length - 1; // root is the last node added
+
+        while (stackPointer > 0)
+        {
+            ref readonly Node node = ref nodes[stack[--stackPointer]];
+            if (!BoxRayIntersect(in node.aabbox, origin, inverseDirection, maxDistance, out float entryDistance)) continue;
+
+            if (node.left == -1 && node.right == -1)
+            {
+                if (FakePGA.IntersectTriangle(in tris[node.id], origin, direction, out float t, out float u, out float v)
+                    && t > EPSILON && t < maxDistance)
+                    return true;
+                continue;
+            }
+
+            stack[stackPointer++] = node.left;
+            stack[stackPointer++] = node.right;
+        }
+        return false;
+    }
+
     // 1/d, with near-zero components mapped to a huge same-signed value instead of inf.
     // For a ray parallel to a slab, (bound - o) * 1e30 is then hugely negative/positive when the
     // origin is inside the slab and lands beyond tMax when it is outside, so no special case
