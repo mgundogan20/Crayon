@@ -21,7 +21,7 @@
 
 
 module bvh_mem #(
-    parameter integer node_bytes = 4+4+4+4+(3*4)+(3*4), // int left, int right, int id, int morton, float3 center, float3 size
+    parameter integer node_bytes = 4+4+(3*4)+(3*4), // int left, int right (-1 = leaf, left = triangle index), float3 min, float3 max
     parameter integer max_tree_depth = 16
 )(
     input wire clk,

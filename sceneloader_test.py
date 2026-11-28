@@ -24,27 +24,27 @@ NODE_ADDR_BYTES = 2
 TRI_ADDR_BYTES = 2
 MAT_ADDR_BYTES = 1
 
-# int32 left, right, id, morton; float3 center; float3 size
-NODE_FMT = "<4i6f"
+# int32 left, right (-1 = leaf, left = triangle index); float3 min; float3 max
+NODE_FMT = "<2i6f"
 # int32 material_id; float3 V0, E1, E2, N1, N2, N3
 TRI_FMT = "<i18f"
-# uint8 smoothness; float3 emission; float3 absorption
-MAT_FMT = "<B6f"
+# float3 diffuse; float3 emission; uint8 smoothness
+MAT_FMT = "<6fB"
 
 NODE_BYTES = struct.calcsize(NODE_FMT)
 TRI_BYTES = struct.calcsize(TRI_FMT)
 MAT_BYTES = struct.calcsize(MAT_FMT)
 
-assert NODE_BYTES == 40, NODE_BYTES
+assert NODE_BYTES == 32, NODE_BYTES
 assert TRI_BYTES == 76, TRI_BYTES
 assert MAT_BYTES == 25, MAT_BYTES
 
 
 def build_scene():
     nodes = [
-        struct.pack(NODE_FMT, 10 * i, 10 * i + 1, i, 999 * i,
-                     1.0 * i, 2.0 * i, 3.0 * i,
-                     1.0, 1.0, 1.0)
+        struct.pack(NODE_FMT, 10 * i, -1 if i % 2 else 10 * i + 1,
+                     1.0 * i, 2.0 * i, 3.0 * i,              # min
+                     1.0 * i + 1, 2.0 * i + 1, 3.0 * i + 1)  # max
         for i in range(2)
     ]
     tris = [
@@ -58,9 +58,10 @@ def build_scene():
         for i in range(2)
     ]
     mats = [
-        struct.pack(MAT_FMT, i,
-                     1.0 * i, 1.0 * i, 1.0 * i,   # emission
-                     2.0 * i, 2.0 * i, 2.0 * i)   # absorption
+        struct.pack(MAT_FMT,
+                     1.0 * i, 1.0 * i, 1.0 * i,   # diffuse
+                     2.0 * i, 2.0 * i, 2.0 * i,   # emission
+                     i)                           # smoothness
         for i in range(2)
     ]
     return nodes, tris, mats

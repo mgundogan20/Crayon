@@ -8,11 +8,12 @@ public class BVH : MonoBehaviour
         public Vector3 min;
         public Vector3 max;
     }
+    // Inner node: left/right are child node indices.
+    // Leaf: right == -1 and left is the triangle index into FakePGA.all_tri.
     public struct Node
     {
         public int left;
         public int right;
-        public int id;
         public Box aabbox;
         public uint MortonCode;
     }
@@ -49,8 +50,7 @@ public class BVH : MonoBehaviour
                 vertices[2] = triangle.V0 + triangle.E2;
 
                 Node leaf;
-                leaf.id = leaf_index;
-                leaf.left = -1;
+                leaf.left = leaf_index;
                 leaf.right = -1;
                 
                 Bounds bounds = GeometryUtility.CalculateBounds(vertices, Matrix4x4.identity);
@@ -90,9 +90,9 @@ public class BVH : MonoBehaviour
             parentNode.aabbox = Union(tree[parentNode.left].aabbox, tree[parentNode.right].aabbox);
             parentNode.MortonCode = FindMorton(parentNode.aabbox);
 
-            parentNode.id = tree.Count;
+            int nodeIndex = tree.Count;
             tree.Add(parentNode);
-            return parentNode.id;
+            return nodeIndex;
         }
     }
 
@@ -215,12 +215,12 @@ public class BVH : MonoBehaviour
 
             ref readonly Node n = ref nodes[stack[sp]];
 
-            if (n.left == -1 && n.right == -1)
+            if (n.right == -1)
             {
-                if (FakePGA.IntersectTriangle(in tris[n.id], o, d, out float t, out float u, out float v)
+                if (FakePGA.IntersectTriangle(in tris[n.left], o, d, out float t, out float u, out float v)
                     && t > EPSILON && t < bestT)
                 {
-                    bestT = t; bestU = u; bestV = v; bestTri = n.id;
+                    bestT = t; bestU = u; bestV = v; bestTri = n.left;
                 }
                 continue;
             }
@@ -327,7 +327,7 @@ public class BVH : MonoBehaviour
     // {
     //     if (tree==null) return;
     //     foreach(Node n in tree){
-    //         if (n.left==-1 && n.right==-1){
+    //         if (n.right==-1){
     //             Gizmos.color = Color.green;
     //             Gizmos.DrawWireCube((n.aabbox.min + n.aabbox.max) * 0.5f, n.aabbox.max - n.aabbox.min);
     //         }

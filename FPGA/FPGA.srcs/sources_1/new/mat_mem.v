@@ -21,7 +21,7 @@
 
 
 module mat_mem #(
-    parameter integer mat_bytes = 1+(3*4)+(3*4), // byte smoothness, float3 emission, float3 absorption
+    parameter integer mat_bytes = (3*4)+(3*4)+1, // float3 diffuse, float3 emission, byte smoothness
     parameter integer max_mat_count = 4
 )(
     input wire clk,
