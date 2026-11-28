@@ -1,58 +1,60 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+// Fly camera for Play mode (the demo puts it on RTcam). Moving the camera restarts the demo's
+// FakePGA render; in the FPGA modes press R to render the new view.
+//   Right mouse button held + move the mouse: look around
+//   W A S D: move, Q / E: down / up, Shift: faster, mouse wheel: change speed
+// It reads the camera's rotation when a drag starts instead of keeping its own copy, so scene
+// presets and the demo's camera reset are never overridden.
 public class CamControl : MonoBehaviour
 {
-    public float sensitivity = 0.001f; // Adjusted for raw mouse delta
-    public float normalSpeed = 1.0f;
-    public float sprintSpeed = 10.0f;
+    [Tooltip("Degrees of rotation per pixel of mouse movement")]
+    public float sensitivity = 0.15f;
+    [Tooltip("Units per second")]
+    public float speed = 2f;
+    [Tooltip("Speed multiplier while Shift is held")]
+    public float sprintMultiplier = 4f;
 
-    private float rotationX = 0.0f;
-    private float rotationY = 0.0f;
-
-    void Start()
-    {
-        Vector3 rot = transform.localEulerAngles;
-        rotationX = rot.y;
-        rotationY = rot.x;
-        Cursor.lockState = CursorLockMode.Locked;
-    }
+    float yaw, pitch;
 
     void Update()
     {
         var mouse = Mouse.current;
         var keyboard = Keyboard.current;
-
-        // Safety check in case hardware isn't detected
         if (mouse == null || keyboard == null) return;
 
-        // Mouse Look
-        Vector2 mouseDelta = mouse.delta.ReadValue();
-        rotationX += mouseDelta.x * sensitivity;
-        rotationY -= mouseDelta.y * sensitivity;
-        rotationY = Mathf.Clamp(rotationY, -90f, 90f);
-
-        transform.localRotation = Quaternion.Euler(rotationY, rotationX, 0.0f);
-
-        // Movement Speed
-        float currentSpeed = keyboard.leftShiftKey.isPressed ? sprintSpeed : normalSpeed;
-
-        // WASD / Q / E Movement
-        Vector3 moveInput = Vector3.zero;
-        if (keyboard.wKey.isPressed) moveInput.z += 1.0f;
-        if (keyboard.sKey.isPressed) moveInput.z -= 1.0f;
-        if (keyboard.dKey.isPressed) moveInput.x += 1.0f;
-        if (keyboard.aKey.isPressed) moveInput.x -= 1.0f;
-        if (keyboard.eKey.isPressed) moveInput.y += 1.0f;
-        if (keyboard.qKey.isPressed) moveInput.y -= 1.0f;
-
-        Vector3 moveDirection = (transform.forward * moveInput.z + transform.right * moveInput.x + transform.up * moveInput.y).normalized;
-        transform.position += moveDirection * currentSpeed * Time.deltaTime;
-
-        // Unlock cursor with Escape key
-        if (keyboard.escapeKey.wasPressedThisFrame)
+        if (mouse.rightButton.wasPressedThisFrame)
         {
-            Cursor.lockState = CursorLockMode.None;
+            Vector3 e = transform.eulerAngles;
+            yaw = e.y;
+            pitch = e.x > 180f ? e.x - 360f : e.x;
+        }
+        if (mouse.rightButton.isPressed)
+        {
+            Vector2 delta = mouse.delta.ReadValue();
+            if (delta != Vector2.zero)
+            {
+                yaw += delta.x * sensitivity;
+                pitch = Mathf.Clamp(pitch - delta.y * sensitivity, -89f, 89f);
+                transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
+            }
+        }
+
+        float scroll = mouse.scroll.ReadValue().y;
+        if (scroll != 0f) speed = Mathf.Clamp(speed * (scroll > 0 ? 1.2f : 1f / 1.2f), 0.05f, 50f);
+
+        Vector3 move = Vector3.zero;
+        if (keyboard.wKey.isPressed) move += transform.forward;
+        if (keyboard.sKey.isPressed) move -= transform.forward;
+        if (keyboard.dKey.isPressed) move += transform.right;
+        if (keyboard.aKey.isPressed) move -= transform.right;
+        if (keyboard.eKey.isPressed) move += Vector3.up;
+        if (keyboard.qKey.isPressed) move -= Vector3.up;
+        if (move != Vector3.zero)
+        {
+            float s = speed * (keyboard.leftShiftKey.isPressed ? sprintMultiplier : 1f);
+            transform.position += move.normalized * s * Time.deltaTime;
         }
     }
 }

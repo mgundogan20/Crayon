@@ -39,8 +39,9 @@ Commands below run from the repository root, in PowerShell unless noted.
    - An emissive ceiling panel and a dim background.
    - A camera tagged `RTcam`.
 2. Press **Play**. The demo renders with FakePGA's exact code. The image starts at one sample per pixel and refines as samples accumulate, so you can watch the Monte Carlo noise fade.
-3. Change settings live on the `TI_Shading_Demo` object (**Settings** in the Inspector): resolution, bounces, shadow rays, seed, samples, view mode. Moving the camera restarts the render.
-4. Keys in the Game view (click it first):
+3. Change settings live on the `TI_Shading_Demo` object (**Settings** in the Inspector): resolution, bounces, shadow rays, seed, samples, view mode.
+4. Fly the camera in the Game view: hold the **right mouse button** and move the mouse to look, **W A S D** to move, **Q / E** down and up, **Shift** to go faster, and the **mouse wheel** to change speed. The render restarts as you move, so the image is noisy while moving and sharpens when you stop. In the FPGA modes, press **R** to render the new view.
+5. Keys in the Game view (click it first):
 
    | Key | Action |
    | --- | --- |
@@ -461,7 +462,7 @@ Assets/Scripts/
 │   ├── BVH.cs               builds the scene BVH (BvhCore.Build) for FakePGA
 │   ├── RTObject.cs          marks a mesh for ray tracing; world-space triangles (Triangle, Mat types)
 │   ├── MaterialBox.cs       material table from Unity materials (index 0 = background)
-│   └── CamControl.cs        optional WASD + mouse fly camera
+│   └── CamControl.cs        fly camera (right mouse + WASD/QE); the demo adds it to RTcam
 ├── Core/                FakePGA's algorithm, no UnityEngine; also compiled by FPGA/testcases
 │   ├── FakePGACore.cs       per-ray algorithm: primary rays, bounce, shading, shadow rays (TracePixel)
 │   ├── BvhCore.cs           BVH construction and closest-hit traversal

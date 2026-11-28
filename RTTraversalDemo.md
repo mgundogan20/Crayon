@@ -46,9 +46,12 @@ Select `TI_Shading_Demo` and edit **Settings** in the Inspector. In Play mode a 
 | Target Samples, Experiment Samples | Size of the converged target and of the measured run for the noise experiment (key 7). |
 | Progressive | Add one sample per frame and show the image as it converges; off renders all samples before showing. |
 | View Mode | `PathTraced` or diagnostic views of FakePGA's primary rays (each traced once through the same `BvhCore` traversal): `MaterialColor`, `ShadingNormal`, `Depth`, and `TraversalCost`. `TraversalCost` shows slab and triangle tests per pixel relative to testing every triangle. |
+| Fly Camera | Add the fly camera (`CamControl`) to `RTcam` in Play mode. |
 | Auto Render, Save Image, Log Stats, Show Metrics, Show Error Heatmap | Live restarts, `RTDemoComparison.png` when the target is reached, Console statistics, the on-screen panel, and the error heatmap. |
 
 Material smoothness comes from each Unity material's Smoothness: 1 is a mirror and 0 is rough. Edit the materials and press **R** to rebuild the scene.
+
+**Camera:** hold the **right mouse button** and move the mouse to look; **W A S D** move, **Q / E** down and up, **Shift** faster, the **mouse wheel** changes speed (`CamControl`, which the demo adds to `RTcam`; turn it off with **Fly Camera**). Moving restarts the FakePGA render; in the FPGA modes press **R**.
 
 Keys in the Game view (click it first): **1–5** view mode, **6** show the target image (the captured reference; press again to return), **7** run the noise experiment, **Tab** side by side with material colors, **R** rebuild and restart, **C** capture the current image as the target/MSE reference, **X** clear it, **H** error heatmap.
 

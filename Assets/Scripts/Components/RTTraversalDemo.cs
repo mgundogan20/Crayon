@@ -90,6 +90,9 @@ public class RTTraversalDemo : MonoBehaviour
         [Header("Behaviour")]
         [Tooltip("Restart rendering when a setting changes or the camera moves (play mode).")]
         public bool autoRender = true;
+        [Tooltip("Add a fly camera to RTcam in Play mode: hold the right mouse button to look, WASD to move, " +
+                 "Q/E down/up, Shift faster, mouse wheel for speed.")]
+        public bool flyCamera = true;
         [Tooltip("Write RTDemoComparison.png when the target sample count is reached.")]
         public bool saveImage = true;
         public bool logStats = true;
@@ -167,6 +170,8 @@ public class RTTraversalDemo : MonoBehaviour
             cameraStartRotation = rtCam.transform.rotation;
             Camera c = rtCam.GetComponent<Camera>();
             if (c != null) cameraStartFov = c.fieldOfView;
+            // Fly camera (right mouse to look, WASD/QE to move), also in scenes built before it existed
+            if (settings.flyCamera && rtCam.GetComponent<CamControl>() == null) rtCam.AddComponent<CamControl>();
         }
         Restart();
     }
@@ -781,6 +786,6 @@ public class RTTraversalDemo : MonoBehaviour
             DrawErrorPlot();
         }
         GUI.Label(new Rect(15, Screen.height - 28, Screen.width - 30, 22),
-                  "1 Path traced  2 Material  3 Normals  4 Depth  5 Traversal cost  6 Target image  7 Noise experiment   Tab side by side   R restart   C capture target   X clear   H heatmap");
+                  "1 Path traced  2 Material  3 Normals  4 Depth  5 Traversal cost  6 Target image  7 Noise experiment   Tab side by side   R restart   C capture target   X clear   H heatmap   Right mouse + WASD/QE: fly");
     }
 }

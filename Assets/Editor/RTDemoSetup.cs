@@ -33,6 +33,7 @@ public static class RTDemoSetup
         camObject.transform.position = new Vector3(0f, 2.2f, -6.5f);
         camObject.transform.LookAt(new Vector3(0f, 0.4f, 0f));
         var cam = camObject.AddComponent<Camera>();
+        camObject.AddComponent<CamControl>();   // right mouse to look, WASD/QE to move
         cam.fieldOfView = 45f;
         cam.clearFlags = CameraClearFlags.SolidColor;
         cam.backgroundColor = new Color(0.15f, 0.20f, 0.30f);
