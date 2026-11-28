@@ -27,11 +27,11 @@
 // with instead of hardcoding byte counts.
 
 module sceneloading_tb #(
-    parameter integer mat_bytes          = 1+(3*4)+(3*4),                        // byte smoothness, float3 emission, float3 absorption
+    parameter integer mat_bytes          = (3*4)+(3*4)+1,                        // float3 diffuse, float3 emission, byte smoothness
     parameter integer max_mat_count      = 4,
     parameter integer tri_bytes          = 4+(3*4)+(3*4)+(3*4)+(3*4)+(3*4)+(3*4), // int material_id, float3 V0, E1, E2, N1, N2, N3
     parameter integer max_tri_count      = (2**11)-1,
-    parameter integer node_bytes         = 4+4+4+4+(3*4)+(3*4),                  // int left, right, id, morton, float3 center, size
+    parameter integer node_bytes         = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer max_tree_depth     = 12,
     parameter integer CLK_HZ             = 100_000_000,
     parameter integer BAUD               = 10_000_000, 
@@ -282,12 +282,12 @@ module sceneloading_tb #(
         rst = 1'b0;
         repeat (5) @(posedge clk);
 
-        // node i = {left=10i, right=10i+1, id=i, morton=999i,
-        // center=(i,2i,3i), size=(1,1,1)}
+        // node i = {left=10i, right=(odd i: -1 leaf, even i: 10i+1),
+        // min=(i,2i,3i), max=(i+1,2i+1,3i+1)}
         for (i = 0; i < TEST_NODE_COUNT; i = i + 1) begin
-            node_val[i] = {f32(1), f32(1), f32(1),
+            node_val[i] = {f32(3*i+1), f32(2*i+1), f32(1*i+1),
                            f32(3*i), f32(2*i), f32(1*i),
-                           999*i, i, 10*i+1, 10*i};
+                           (i % 2) ? -1 : 10*i+1, 10*i};
         end
 
         // tri i = {material_id=i, V0=(i,2i,3i), E1=(4i,5i,6i), E2=(7i,8i,9i),
@@ -302,11 +302,11 @@ module sceneloading_tb #(
                           i};
         end
 
-        // mat i = {smoothness=i, emission=(i,i,i), absorption=(2i,2i,2i)}
+        // mat i = {diffuse=(i,i,i), emission=(2i,2i,2i), smoothness=i}
         for (i = 0; i < TEST_MAT_COUNT; i = i + 1) begin
-            mat_val[i] = {f32(2*i), f32(2*i), f32(2*i),
-                          f32(1*i), f32(1*i), f32(1*i),
-                          i[7:0]};
+            mat_val[i] = {i[7:0],
+                          f32(2*i), f32(2*i), f32(2*i),
+                          f32(1*i), f32(1*i), f32(1*i)};
         end
 
         // LOAD

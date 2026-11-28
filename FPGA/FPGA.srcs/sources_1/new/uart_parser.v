@@ -21,11 +21,11 @@
 
 
 module uart_parser #(
-    parameter integer mat_bytes      = 1+(3*4)+(3*4),                        // byte smoothness, float3 emission, float3 absorption
+    parameter integer mat_bytes      = (3*4)+(3*4)+1,                        // float3 diffuse, float3 emission, byte smoothness
     parameter integer mat_address_bytes  = 1,
     parameter integer tri_bytes      = 4+(3*4)+(3*4)+(3*4)+(3*4)+(3*4)+(3*4), // int material_id, float3 V0, E1, E2, N1, N2, N3
     parameter integer tri_address_bytes  = 2,
-    parameter integer node_bytes     = 4+4+4+4+(3*4)+(3*4),                  // int left, right, id, morton, float3 center, size
+    parameter integer node_bytes     = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer node_address_bytes  = 2
 )(
     input  wire                            clk,
