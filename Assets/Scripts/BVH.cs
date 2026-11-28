@@ -270,9 +270,9 @@ public class BVH : MonoBehaviour
             ref readonly Node node = ref nodes[stack[--stackPointer]];
             if (!BoxRayIntersect(in node.aabbox, origin, inverseDirection, maxDistance, out float entryDistance)) continue;
 
-            if (node.left == -1 && node.right == -1)
+            if (node.right == -1) // leaf: left holds the triangle index
             {
-                if (FakePGA.IntersectTriangle(in tris[node.id], origin, direction, out float t, out float u, out float v)
+                if (FakePGA.IntersectTriangle(in tris[node.left], origin, direction, out float t, out float u, out float v)
                     && t > EPSILON && t < maxDistance)
                     return true;
                 continue;
