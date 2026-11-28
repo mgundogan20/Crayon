@@ -25,62 +25,31 @@ module top #(
     parameter integer max_tri_count  = (2**11)-1,
     parameter integer node_bytes     = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer max_tree_depth = 12,
+    parameter integer float_bytes      = 4,                                  // IEEE-754 single
+    parameter integer vector_bytes     = 3*4,                                // float3 x, y, z (x in the low bytes)
+    parameter integer resolution_bytes = 2,                                  // u16 pixel count / pixel coordinate
+    parameter integer seed_bytes       = 4,                                  // u32 random seed / random value
+    parameter integer camera_bytes     = 2+2+4+(4*3*4)+4,                    // u16 x_resolution, y_resolution, u32 seed, float3 origin, forward, right, up, float angle_step
+    parameter integer pixel_bytes      = 3*4,                                // float3 accumulated color
     parameter integer CLK_HZ             = 100_000_000, // shared by uart_rx/uart_tx
     parameter integer BAUD               = 3_000_000,
     parameter integer mat_address_bytes  = 1,
     parameter integer tri_address_bytes  = 2,
-    parameter integer node_address_bytes = 2
+    parameter integer node_address_bytes = 2,
+    parameter integer loader_data_bytes    = (tri_bytes > node_bytes) ? ((tri_bytes > mat_bytes) ? tri_bytes : mat_bytes) : ((node_bytes > mat_bytes) ? node_bytes : mat_bytes),    // widest scene record
+    parameter integer loader_address_bytes = (tri_address_bytes > node_address_bytes) ? ((tri_address_bytes > mat_address_bytes) ? tri_address_bytes : mat_address_bytes) : ((node_address_bytes > mat_address_bytes) ? node_address_bytes : mat_address_bytes) // widest record address
 )(
     input  wire clk,
     input  wire rst,
     input  wire uart_rx,
     output wire uart_tx,
-    output wire load_done
+    output wire load_done,
+    output wire frame_busy
 );
 
-    // Material Memory
-    wire [mat_bytes*8-1:0]           mat_in;
-    wire [$clog2(max_mat_count)-1:0] address_mat;
-    wire [mat_bytes*8-1:0]           mat_out;
-    wire                             writing_mat;
-
-    mat_mem #(.mat_bytes(mat_bytes), .max_mat_count(max_mat_count)) mat_mem(
-        .clk(clk),
-        .mat_in(mat_in),
-        .writing(writing_mat),
-        .address(address_mat),
-        .mat_out(mat_out)
-    );
-
-    // Triangles Memory
-    wire [tri_bytes*8-1:0]           tri_in;
-    wire [$clog2(max_tri_count)-1:0] address_tri;
-    wire [tri_bytes*8-1:0]           tri_out;
-    wire                             writing_tri;
-
-    tri_mem #(.tri_bytes(tri_bytes), .max_tri_count(max_tri_count)) tri_mem(
-        .clk(clk),
-        .tri_in(tri_in),
-        .writing(writing_tri),
-        .address(address_tri),
-        .tri_out(tri_out)
-    );
-
-    // BVH nodes Memory
-    wire [node_bytes*8-1:0]          node_in;
-    wire [max_tree_depth-1:0]        address_bvh;
-    wire [node_bytes*8-1:0]          node_out;
-    wire                             writing_bvh;
-
-    bvh_mem #(.node_bytes(node_bytes), .max_tree_depth(max_tree_depth)) bvh_mem(
-        .clk(clk),
-        .node_in(node_in),
-        .writing(writing_bvh),
-        .address(address_bvh),
-        .node_out(node_out)
-    );
-
-    // UART receiver
+    // ------------------------------------------------------------------
+    // UART
+    // ------------------------------------------------------------------
     wire       rx_valid;
     wire [7:0] rx_data;
 
@@ -92,7 +61,6 @@ module top #(
         .rx_data(rx_data)
     );
 
-    // UART transmitter
     wire       tx_start;
     wire [7:0] tx_data;
     wire       tx_ready;
@@ -106,50 +74,199 @@ module top #(
         .tx(uart_tx)
     );
 
-    // UART protocol parser: bridges the byte streams above to the scene memories.
-    // uart_parser's address outputs default to byte-granular widths (8/16/16 bits
-    // for mat/tri/node) that can be wider than top's actual memory address widths,
-    // so each is routed through a full-width wire and truncated down explicitly.
-    wire [mat_address_bytes*8-1:0]  mat_address_full;
-    wire [tri_address_bytes*8-1:0]  tri_address_full;
-    wire [node_address_bytes*8-1:0] node_address_full;
-    wire [2:0]  write_mat_tri_node;
-    wire        load_done_w;
+    // ------------------------------------------------------------------
+    // Protocol parser
+    // ------------------------------------------------------------------
+    wire                              memory_write;
+    wire [1:0]                        memory_select;
+    wire [loader_address_bytes*8-1:0] memory_address;
+    wire [loader_data_bytes*8-1:0]    memory_data;
+    wire [camera_bytes*8-1:0]       camera_record;
+    wire                            camera_write;
 
     uart_parser #(
         .mat_bytes(mat_bytes),
         .tri_bytes(tri_bytes),
         .node_bytes(node_bytes),
+        .camera_bytes(camera_bytes),
         .mat_address_bytes(mat_address_bytes),
         .tri_address_bytes(tri_address_bytes),
-        .node_address_bytes(node_address_bytes)
+        .node_address_bytes(node_address_bytes),
+        .loader_data_bytes(loader_data_bytes),
+        .loader_address_bytes(loader_address_bytes)
     ) uart_parser (
         .clk(clk),
         .rst(rst),
         .rx_valid(rx_valid),
         .rx_data(rx_data),
-        .tx_start(tx_start),
-        .tx_data(tx_data),
-        .tx_ready(tx_ready),
-        .mat_in(mat_in),
-        .tri_in(tri_in),
-        .node_in(node_in),
-        .mat_out(mat_out),
-        .tri_out(tri_out),
-        .node_out(node_out),
-        .mat_address(mat_address_full),
-        .tri_address(tri_address_full),
-        .node_address(node_address_full),
-        .write_mat_tri_node(write_mat_tri_node),
-        .load_done(load_done_w)
+        .memory_write(memory_write),
+        .memory_select(memory_select),
+        .memory_address(memory_address),
+        .memory_data(memory_data),
+        .load_done(load_done),
+        .camera_record(camera_record),
+        .camera_write(camera_write)
     );
 
-    assign address_mat = mat_address_full[$clog2(max_mat_count)-1:0];
-    assign address_tri = tri_address_full[$clog2(max_tri_count)-1:0];
-    assign address_bvh = node_address_full[max_tree_depth-1:0];
-    assign writing_mat = write_mat_tri_node[2];
-    assign writing_tri = write_mat_tri_node[1];
-    assign writing_bvh = write_mat_tri_node[0];
-    assign load_done   = load_done_w;
+    // ------------------------------------------------------------------
+    // Scene memory
+    // ------------------------------------------------------------------
+    wire [max_tree_depth-1:0]        tracer_node_address;
+    wire [$clog2(max_tri_count)-1:0] tracer_triangle_address;
+    wire [$clog2(max_mat_count)-1:0] tracer_material_address;
+
+    wire                             node_write;
+    wire [max_tree_depth-1:0]        node_address;
+    wire [node_bytes*8-1:0]          node_write_data;
+    wire [node_bytes*8-1:0]          node_data;
+    wire                             triangle_write;
+    wire [$clog2(max_tri_count)-1:0] triangle_address;
+    wire [tri_bytes*8-1:0]           triangle_write_data;
+    wire [tri_bytes*8-1:0]           triangle_data;
+    wire                             material_write;
+    wire [$clog2(max_mat_count)-1:0] material_address;
+    wire [mat_bytes*8-1:0]           material_write_data;
+    wire [mat_bytes*8-1:0]           material_data;
+
+    memory_arbiter #(
+        .mat_bytes(mat_bytes),
+        .max_mat_count(max_mat_count),
+        .tri_bytes(tri_bytes),
+        .max_tri_count(max_tri_count),
+        .node_bytes(node_bytes),
+        .max_tree_depth(max_tree_depth),
+        .loader_data_bytes(loader_data_bytes),
+        .loader_address_bytes(loader_address_bytes)
+    ) memory_arbiter (
+        .loader_write(memory_write),
+        .loader_select(memory_select),
+        .loader_address(memory_address),
+        .loader_data(memory_data),
+        .tracer_node_address(tracer_node_address),
+        .tracer_triangle_address(tracer_triangle_address),
+        .tracer_material_address(tracer_material_address),
+        .node_write(node_write),
+        .node_address(node_address),
+        .node_write_data(node_write_data),
+        .triangle_write(triangle_write),
+        .triangle_address(triangle_address),
+        .triangle_write_data(triangle_write_data),
+        .material_write(material_write),
+        .material_address(material_address),
+        .material_write_data(material_write_data)
+    );
+
+    scene_memory #(
+        .mat_bytes(mat_bytes),
+        .max_mat_count(max_mat_count),
+        .tri_bytes(tri_bytes),
+        .max_tri_count(max_tri_count),
+        .node_bytes(node_bytes),
+        .max_tree_depth(max_tree_depth)
+    ) scene_memory (
+        .clk(clk),
+        .node_write(node_write),
+        .node_address(node_address),
+        .node_write_data(node_write_data),
+        .node_data(node_data),
+        .triangle_write(triangle_write),
+        .triangle_address(triangle_address),
+        .triangle_write_data(triangle_write_data),
+        .triangle_data(triangle_data),
+        .material_write(material_write),
+        .material_address(material_address),
+        .material_write_data(material_write_data),
+        .material_data(material_data)
+    );
+
+    // ------------------------------------------------------------------
+    // Camera
+    // ------------------------------------------------------------------
+    wire                          camera_valid;
+    wire [resolution_bytes*8-1:0] x_resolution;
+    wire [resolution_bytes*8-1:0] y_resolution;
+    wire [seed_bytes*8-1:0]       seed;
+    wire [vector_bytes*8-1:0]     camera_origin;
+    wire [vector_bytes*8-1:0]     camera_forward;
+    wire [vector_bytes*8-1:0]     camera_right;
+    wire [vector_bytes*8-1:0]     camera_up;
+    wire [float_bytes*8-1:0]      angle_step;
+
+    camera_register #(
+        .camera_bytes(camera_bytes),
+        .float_bytes(float_bytes),
+        .vector_bytes(vector_bytes),
+        .resolution_bytes(resolution_bytes),
+        .seed_bytes(seed_bytes)
+    ) camera_register (
+        .clk(clk),
+        .rst(rst),
+        .camera_record(camera_record),
+        .camera_write(camera_write),
+        .frame_busy(frame_busy),
+        .camera_valid(camera_valid),
+        .x_resolution(x_resolution),
+        .y_resolution(y_resolution),
+        .seed(seed),
+        .camera_origin(camera_origin),
+        .camera_forward(camera_forward),
+        .camera_right(camera_right),
+        .camera_up(camera_up),
+        .angle_step(angle_step)
+    );
+
+    // ------------------------------------------------------------------
+    // Rendering
+    // ------------------------------------------------------------------
+    wire [pixel_bytes*8-1:0] pixel_data;
+    wire                     pixel_valid;
+    wire                     pixel_ready;
+
+    render_controller #(
+        .mat_bytes(mat_bytes),
+        .max_mat_count(max_mat_count),
+        .tri_bytes(tri_bytes),
+        .max_tri_count(max_tri_count),
+        .node_bytes(node_bytes),
+        .max_tree_depth(max_tree_depth),
+        .float_bytes(float_bytes),
+        .vector_bytes(vector_bytes),
+        .resolution_bytes(resolution_bytes),
+        .seed_bytes(seed_bytes),
+        .pixel_bytes(pixel_bytes)
+    ) render_controller (
+        .clk(clk),
+        .rst(rst),
+        .camera_valid(camera_valid),
+        .x_resolution(x_resolution),
+        .y_resolution(y_resolution),
+        .seed(seed),
+        .camera_origin(camera_origin),
+        .camera_forward(camera_forward),
+        .camera_right(camera_right),
+        .camera_up(camera_up),
+        .angle_step(angle_step),
+        .node_address(tracer_node_address),
+        .node_data(node_data),
+        .triangle_address(tracer_triangle_address),
+        .triangle_data(triangle_data),
+        .material_address(tracer_material_address),
+        .material_data(material_data),
+        .pixel_data(pixel_data),
+        .pixel_valid(pixel_valid),
+        .pixel_ready(pixel_ready),
+        .frame_busy(frame_busy)
+    );
+
+    frame_sender #(.pixel_bytes(pixel_bytes)) frame_sender(
+        .clk(clk),
+        .rst(rst),
+        .pixel_data(pixel_data),
+        .pixel_valid(pixel_valid),
+        .pixel_ready(pixel_ready),
+        .tx_start(tx_start),
+        .tx_data(tx_data),
+        .tx_ready(tx_ready)
+    );
 
 endmodule
