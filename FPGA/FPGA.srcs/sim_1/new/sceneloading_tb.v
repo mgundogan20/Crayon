@@ -19,13 +19,14 @@
 //
 //////////////////////////////////////////////////////////////////////////////////
 
-// Loads an arbitrary scene into `top` over its uart_rx pin and spot-checks
-// the scene memories hierarchically. Then sends one render command and
-// compares every pixel that comes back on uart_tx against the stub pattern
-// of path_tracer: white (1,1,1) where ((x>>3)^(y>>3)) is odd, otherwise the
-// camera's forward vector. Every size/width below is a parameter mirroring
-// top.v's own parameter list and is passed straight through to the `top`
-// instance.
+// Loads an arbitrary full-capacity scene into `top` over its uart_rx pin and
+// spot-checks the scene memories hierarchically. Then loads a small valid
+// scene (a floor, a ceiling light, sky = material 0 with zero diffuse), sends
+// one render command and checks the returned frame for plausibility: rays that
+// look up miss everything and must return exactly the sky emission; rays that
+// look down hit the lit floor and must be finite, positive and not the sky.
+// Every size/width below is a parameter mirroring top.v's own parameter list
+// and is passed straight through to the `top` instance.
 
 module sceneloading_tb #(
     parameter integer mat_bytes          = (3*4)+(3*4)+1,                        // float3 diffuse, float3 emission, byte smoothness
@@ -34,6 +35,8 @@ module sceneloading_tb #(
     parameter integer max_tri_count      = (2**11)-1,
     parameter integer node_bytes         = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer max_tree_depth     = 12,
+    parameter integer light_bytes        = 2,                                    // u16 triangle index of an emissive triangle
+    parameter integer max_light_count    = 64,
     parameter integer float_bytes        = 4,                                    // IEEE-754 single
     parameter integer vector_bytes       = 3*4,                                  // float3 x, y, z (x in the low bytes)
     parameter integer resolution_bytes   = 2,                                    // u16 pixel count / pixel coordinate
@@ -44,7 +47,8 @@ module sceneloading_tb #(
     parameter integer BAUD               = 10_000_000,
     parameter integer mat_address_bytes  = 1,
     parameter integer tri_address_bytes  = 2,
-    parameter integer node_address_bytes = 2
+    parameter integer node_address_bytes = 2,
+    parameter integer light_address_bytes = 2
 )(
 
     );
@@ -72,6 +76,8 @@ module sceneloading_tb #(
         .max_tri_count(max_tri_count),
         .node_bytes(node_bytes),
         .max_tree_depth(max_tree_depth),
+        .light_bytes(light_bytes),
+        .max_light_count(max_light_count),
         .float_bytes(float_bytes),
         .vector_bytes(vector_bytes),
         .resolution_bytes(resolution_bytes),
@@ -82,7 +88,8 @@ module sceneloading_tb #(
         .BAUD(BAUD),
         .mat_address_bytes(mat_address_bytes),
         .tri_address_bytes(tri_address_bytes),
-        .node_address_bytes(node_address_bytes)
+        .node_address_bytes(node_address_bytes),
+        .light_address_bytes(light_address_bytes)
     ) dut (
         .clk(clk),
         .rst(rst),
@@ -106,8 +113,9 @@ module sceneloading_tb #(
     localparam integer TEST_NODE_COUNT = MAX_NODES;
     localparam integer TEST_TRI_COUNT  = max_tri_count;
     localparam integer TEST_MAT_COUNT  = max_mat_count;
+    localparam integer TEST_LIGHT_COUNT = max_light_count;
 
-    // Frame this test renders: wide enough for both colors of the 8x8 checker
+    // Frame this test renders
     localparam integer TEST_X_RESOLUTION = 16;
     localparam integer TEST_Y_RESOLUTION = 9;
     localparam integer TEST_PIXEL_COUNT  = TEST_X_RESOLUTION * TEST_Y_RESOLUTION;
@@ -209,9 +217,19 @@ module sceneloading_tb #(
         end
     endtask
 
+    task send_light_record(input [light_bytes*8-1:0] value);
+        integer k;
+        begin
+            for (k = 0; k < light_bytes; k = k + 1)
+                send_byte(value[8*k +: 8]);
+        end
+    endtask
+
     // ------------------------------------------------------------------
     // Checks
     // ------------------------------------------------------------------
+    `include "float_conversions.vh"
+
     integer pass_count, fail_count;
 
     localparam integer MAX_RECORD_BYTES =
@@ -235,26 +253,36 @@ module sceneloading_tb #(
         end
     endtask
 
-    // Receives one pixel from uart_tx and compares it; only failures are printed
-    task check_pixel(input integer x, input integer y, input [pixel_bytes*8-1:0] expected);
+    // Receives one pixel from uart_tx
+    task receive_pixel(output [pixel_bytes*8-1:0] received);
         integer k;
         reg [7:0] received_byte;
-        reg [pixel_bytes*8-1:0] received;
         begin
             for (k = 0; k < pixel_bytes; k = k + 1) begin
                 recv_byte(received_byte);
                 received[8*k +: 8] = received_byte;
             end
-            if (received === expected)
+        end
+    endtask
+
+    task check_pixel_condition(input integer x, input integer y, input [8*24-1:0] what,
+                               input condition, input [pixel_bytes*8-1:0] received);
+        begin
+            if (condition)
                 pass_count = pass_count + 1;
             else begin
-                $display("pixel(%0d,%0d): MISMATCH", x, y);
-                $display("  expected: %h", expected);
-                $display("  received: %h", received);
+                $display("pixel(%0d,%0d): not %0s: %f %f %f", x, y, what,
+                         single_to_real(received[0 +: 32]), single_to_real(received[32 +: 32]),
+                         single_to_real(received[64 +: 32]));
                 fail_count = fail_count + 1;
             end
         end
     endtask
+
+    // 0 < value < 100
+    function plausible(input [31:0] value);
+        plausible = !value[31] && value[30:0] != 0 && single_to_real(value) < 100.0;
+    endfunction
 
     // ------------------------------------------------------------------
     // Float32 bit patterns for 0.0 .. 9.0 (the only values this test needs)
@@ -283,6 +311,32 @@ module sceneloading_tb #(
     reg [node_bytes*8-1:0] node_value     [0:TEST_NODE_COUNT-1];
     reg [tri_bytes*8-1:0]  triangle_value [0:TEST_TRI_COUNT-1];
     reg [mat_bytes*8-1:0]  material_value [0:TEST_MAT_COUNT-1];
+    reg [light_bytes*8-1:0] light_value   [0:TEST_LIGHT_COUNT-1];
+
+    // Valid scene for the render: floor (y = 0) and a light above it (y = 4)
+    localparam integer SCENE_NODE_COUNT     = 7;
+    localparam integer SCENE_TRIANGLE_COUNT = 4;
+    localparam integer SCENE_MATERIAL_COUNT = 3;
+    localparam integer SCENE_LIGHT_COUNT    = 2;
+    reg [node_bytes*8-1:0] scene_node     [0:SCENE_NODE_COUNT-1];
+    reg [tri_bytes*8-1:0]  scene_triangle [0:SCENE_TRIANGLE_COUNT-1];
+    reg [mat_bytes*8-1:0]  scene_material [0:SCENE_MATERIAL_COUNT-1];
+    reg [light_bytes*8-1:0] scene_light   [0:SCENE_LIGHT_COUNT-1];
+    reg [pixel_bytes*8-1:0] sky;
+    reg [pixel_bytes*8-1:0] received_pixel;
+    integer floor_pixels, sky_pixels;
+
+    function [node_bytes*8-1:0] make_node(input integer left, input integer right,
+                                          input [vector_bytes*8-1:0] minimum,
+                                          input [vector_bytes*8-1:0] maximum);
+        make_node = {maximum, minimum, right[31:0], left[31:0]};
+    endfunction
+
+    function [tri_bytes*8-1:0] make_triangle(input integer material_id, input [vector_bytes*8-1:0] vertex,
+                                             input [vector_bytes*8-1:0] edge1, input [vector_bytes*8-1:0] edge2,
+                                             input [vector_bytes*8-1:0] normal);
+        make_triangle = {normal, normal, normal, edge2, edge1, vertex, material_id[31:0]};
+    endfunction
 
     localparam [seed_bytes*8-1:0] TEST_SEED = 32'h12345678;
     reg [vector_bytes*8-1:0]  camera_origin;
@@ -291,8 +345,6 @@ module sceneloading_tb #(
     reg [vector_bytes*8-1:0]  camera_up;
     reg [float_bytes*8-1:0]   angle_step;
     reg [camera_bytes*8-1:0]  camera_record;
-    reg [pixel_bytes*8-1:0]   white;
-    reg [pixel_bytes*8-1:0]   expected_pixel;
 
     reg [8*24-1:0] label;
     integer i, j, x, y;
@@ -339,15 +391,21 @@ module sceneloading_tb #(
                                  f32(1*i), f32(1*i), f32(1*i)};
         end
 
+        // light i = triangle 3i + 1
+        for (i = 0; i < TEST_LIGHT_COUNT; i = i + 1)
+            light_value[i] = 3*i + 1;
+
         // ---- LOAD ------------------------------------------------------
         send_byte(SYNC);
         send_byte(CMD_LOAD);
         send_nbytes(node_address_bytes, TEST_NODE_COUNT);
         send_nbytes(tri_address_bytes,  TEST_TRI_COUNT);
         send_nbytes(mat_address_bytes,  TEST_MAT_COUNT);
+        send_nbytes(light_address_bytes, TEST_LIGHT_COUNT);
         for (i = 0; i < TEST_NODE_COUNT; i = i + 1) send_node_record(node_value[i]);
         for (i = 0; i < TEST_TRI_COUNT;  i = i + 1) send_tri_record(triangle_value[i]);
         for (i = 0; i < TEST_MAT_COUNT;  i = i + 1) send_mat_record(material_value[i]);
+        for (i = 0; i < TEST_LIGHT_COUNT; i = i + 1) send_light_record(light_value[i]);
         repeat (10) @(posedge clk);
 
         // Spot-check first/middle/last of each memory, read hierarchically
@@ -369,33 +427,94 @@ module sceneloading_tb #(
             $sformat(label, "mat[%0d]", i);
             check_value(label, material_value[i], dut.scene_memory.mat_mem.memory[i]);
         end
+        checks[0] = 0; checks[1] = TEST_LIGHT_COUNT/2; checks[2] = TEST_LIGHT_COUNT-1;
+        for (j = 0; j < 3; j = j + 1) begin
+            i = checks[j];
+            $sformat(label, "light[%0d]", i);
+            check_value(label, light_value[i], dut.scene_memory.light_mem.memory[i]);
+        end
+        check_value("scene light count", TEST_LIGHT_COUNT, dut.uart_parser.scene_light_count);
+        check_value("root node", TEST_NODE_COUNT-1, dut.root_node);
 
         // ---- an old fetch command must be ignored ------------------------
         send_byte(SYNC);
         send_byte(CMD_UNUSED);
         send_nbytes(2, 0);
 
+        // ---- LOAD the valid scene ----------------------------------------
+        // Triangles: 0, 1 floor x in [-20, 20], z in [0, 20]; 2, 3 light x in [-1, 1], z in [4, 6]
+        scene_triangle[0] = make_triangle(1, vector_bits(-20, 0, 0), vector_bits(40, 0, 0),
+                                          vector_bits(0, 0, 20), vector_bits(0, 1, 0));
+        scene_triangle[1] = make_triangle(1, vector_bits(20, 0, 20), vector_bits(-40, 0, 0),
+                                          vector_bits(0, 0, -20), vector_bits(0, 1, 0));
+        scene_triangle[2] = make_triangle(2, vector_bits(-1, 4, 4), vector_bits(2, 0, 0),
+                                          vector_bits(0, 0, 2), vector_bits(0, -1, 0));
+        scene_triangle[3] = make_triangle(2, vector_bits(1, 4, 6), vector_bits(-2, 0, 0),
+                                          vector_bits(0, 0, -2), vector_bits(0, -1, 0));
+        // Leaves first, root last, like BVH.cs
+        scene_node[0] = make_node(0, -1, vector_bits(-20, 0, 0), vector_bits(20, 0, 20));
+        scene_node[1] = make_node(1, -1, vector_bits(-20, 0, 0), vector_bits(20, 0, 20));
+        scene_node[2] = make_node(2, -1, vector_bits(-1, 4, 4),  vector_bits(1, 4, 6));
+        scene_node[3] = make_node(3, -1, vector_bits(-1, 4, 4),  vector_bits(1, 4, 6));
+        scene_node[4] = make_node(0, 1,  vector_bits(-20, 0, 0), vector_bits(20, 0, 20));
+        scene_node[5] = make_node(2, 3,  vector_bits(-1, 4, 4),  vector_bits(1, 4, 6));
+        scene_node[6] = make_node(4, 5,  vector_bits(-20, 0, 0), vector_bits(20, 4, 20));
+        // Materials {smoothness, emission, diffuse}: 0 sky, 1 floor, 2 light
+        sky = vector_bits(0.5, 0.6, 0.7);
+        scene_material[0] = {8'd0,  sky,                 vector_bits(0, 0, 0)};
+        scene_material[1] = {8'd0,  vector_bits(0, 0, 0), vector_bits(0.5, 0.5, 0.5)};
+        scene_material[2] = {8'd0,  vector_bits(5, 5, 5), vector_bits(0, 0, 0)};
+        scene_light[0] = 2;
+        scene_light[1] = 3;
+
+        send_byte(SYNC);
+        send_byte(CMD_LOAD);
+        send_nbytes(node_address_bytes,  SCENE_NODE_COUNT);
+        send_nbytes(tri_address_bytes,   SCENE_TRIANGLE_COUNT);
+        send_nbytes(mat_address_bytes,   SCENE_MATERIAL_COUNT);
+        send_nbytes(light_address_bytes, SCENE_LIGHT_COUNT);
+        for (i = 0; i < SCENE_NODE_COUNT;     i = i + 1) send_node_record(scene_node[i]);
+        for (i = 0; i < SCENE_TRIANGLE_COUNT; i = i + 1) send_tri_record(scene_triangle[i]);
+        for (i = 0; i < SCENE_MATERIAL_COUNT; i = i + 1) send_mat_record(scene_material[i]);
+        for (i = 0; i < SCENE_LIGHT_COUNT;    i = i + 1) send_light_record(scene_light[i]);
+        repeat (10) @(posedge clk);
+        check_value("valid scene root node", SCENE_NODE_COUNT-1, dut.root_node);
+        check_value("valid scene light[1]", 3, dut.scene_memory.light_mem.memory[1]);
+
         // ---- RENDER ----------------------------------------------------
-        camera_origin  = {f32(3), f32(2), f32(1)};   // (1,2,3), x in the low word
-        camera_forward = {f32(6), f32(5), f32(4)};   // (4,5,6)
-        camera_right   = {f32(9), f32(8), f32(7)};   // (7,8,9)
-        camera_up      = {f32(0), f32(1), f32(0)};   // (0,1,0)
-        angle_step     = f32(1);
+        // Camera at (0, 1, 0) looking along +z with a 60 degree vertical field of view
+        camera_origin  = vector_bits(0, 1, 0);
+        camera_forward = vector_bits(0, 0, 1);
+        camera_right   = vector_bits(1, 0, 0);
+        camera_up      = vector_bits(0, 1, 0);
+        angle_step     = float_bits((3.14159265 * 60 / 180) / TEST_Y_RESOLUTION);
         camera_record  = {angle_step, camera_up, camera_right, camera_forward, camera_origin,
                           TEST_SEED, TEST_Y_RESOLUTION[resolution_bytes*8-1:0], TEST_X_RESOLUTION[resolution_bytes*8-1:0]};
-        white          = {f32(1), f32(1), f32(1)};
 
         send_byte(SYNC);
         send_byte(CMD_RENDER);
         send_camera_record(camera_record);
 
-        // Pixels arrive row-major from y = 0
+        // Pixels arrive row-major from y = 0. Rows below the centre (y < 4) look
+        // down at the floor; rows above it (y > 4) look up past the light into
+        // the sky. Row 4 is horizontal and may go either way.
+        floor_pixels = 0;
+        sky_pixels   = 0;
         for (y = 0; y < TEST_Y_RESOLUTION; y = y + 1) begin
             for (x = 0; x < TEST_X_RESOLUTION; x = x + 1) begin
-                expected_pixel = (((x >> 3) ^ (y >> 3)) & 1) ? white : camera_forward;
-                check_pixel(x, y, expected_pixel);
+                receive_pixel(received_pixel);
+                if (y > TEST_Y_RESOLUTION/2) begin
+                    check_pixel_condition(x, y, "sky", received_pixel === sky, received_pixel);
+                    sky_pixels = sky_pixels + 1;
+                end else if (y < TEST_Y_RESOLUTION/2) begin
+                    check_pixel_condition(x, y, "lit floor",
+                        plausible(received_pixel[0 +: 32]) && plausible(received_pixel[32 +: 32])
+                        && plausible(received_pixel[64 +: 32]) && received_pixel !== sky, received_pixel);
+                    floor_pixels = floor_pixels + 1;
+                end
             end
         end
+        $display("frame: %0d sky and %0d floor pixels checked", sky_pixels, floor_pixels);
         $display("frame: %0d pixels received", TEST_PIXEL_COUNT);
 
         // Camera fields as decoded by camera_register
