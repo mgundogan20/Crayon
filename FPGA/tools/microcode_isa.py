@@ -89,7 +89,7 @@ OPCODES = {
     "LOAD":   (20, "memory"),        # record buffer = scene memory[kind = immediate][a.x]
     "SLOAD":  (21, "slot"),          # d = slot field[immediate]
     "SSTORE": (22, "slot"),          # slot field[immediate] = a
-    "PUSH":   (23, "stack"),         # push (node a.x, entry distance a.y)
+    "PUSH":   (23, "stack"),         # push (node a.x, entry distance a.y); PUSH.reset empties the stack first (immediate bit 0)
     "POP":    (24, "stack"),         # d.x = node, d.y = entry distance; flag set (mode) when empty
     "RAND":   (25, "random"),        # d = next global random value, broadcast
     "EXIT":   (26, "alu"),           # wait for writes in flight, hand the slot to queue immediate, free the context

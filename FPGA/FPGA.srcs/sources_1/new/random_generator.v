@@ -14,9 +14,9 @@ module random_generator #(
     output reg  [seed_bytes*8-1:0] value
 );
 
-    wire [seed_bytes*8-1:0] shifted_left_13  = value ^ (value << 13);
-    wire [seed_bytes*8-1:0] shifted_right_17 = shifted_left_13 ^ (shifted_left_13 >> 17);
-    wire [seed_bytes*8-1:0] next_value       = shifted_right_17 ^ (shifted_right_17 << 5);
+    `include "xorshift.vh"
+
+    wire [seed_bytes*8-1:0] next_value = xorshift32_next(value);
 
     always @(posedge clk) begin
         if (rst)

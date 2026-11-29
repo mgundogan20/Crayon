@@ -20,11 +20,15 @@ module scene_memory #(
     input  wire [$clog2(max_tri_count)-1:0] triangle_address,
     input  wire [tri_bytes*8-1:0]           triangle_write_data,
     output wire [tri_bytes*8-1:0]           triangle_data,
+    input  wire [$clog2(max_tri_count)-1:0] triangle_address_b,   // read-only port B, 1-clock registered read
+    output wire [tri_bytes*8-1:0]           triangle_data_b,
 
     input  wire                             material_write,
     input  wire [$clog2(max_mat_count)-1:0] material_address,
     input  wire [mat_bytes*8-1:0]           material_write_data,
     output wire [mat_bytes*8-1:0]           material_data,
+    input  wire [$clog2(max_mat_count)-1:0] material_address_b,   // read-only port B, 1-clock registered read
+    output wire [mat_bytes*8-1:0]           material_data_b,
 
     input  wire                               light_write,
     input  wire [$clog2(max_light_count)-1:0] light_address,
@@ -45,7 +49,9 @@ module scene_memory #(
         .tri_in(triangle_write_data),
         .writing(triangle_write),
         .address(triangle_address),
-        .tri_out(triangle_data)
+        .tri_out(triangle_data),
+        .address_b(triangle_address_b),
+        .tri_out_b(triangle_data_b)
     );
 
     mat_mem #(.mat_bytes(mat_bytes), .max_mat_count(max_mat_count)) mat_mem(
@@ -53,7 +59,9 @@ module scene_memory #(
         .mat_in(material_write_data),
         .writing(material_write),
         .address(material_address),
-        .mat_out(material_data)
+        .mat_out(material_data),
+        .address_b(material_address_b),
+        .mat_out_b(material_data_b)
     );
 
     light_mem #(.light_bytes(light_bytes), .max_light_count(max_light_count)) light_mem(

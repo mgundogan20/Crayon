@@ -35,6 +35,9 @@ module top #(
     parameter integer color_bytes      = 3*4,                                // float3 accumulated color
     parameter integer pixel_index_bytes = 4,                                 // u32 pixel index = y * x_resolution + x
     parameter integer pixel_bytes      = 4+(3*4),                            // u32 pixel index, float3 accumulated color (one record sent to the PC)
+    parameter integer ray_slot_count   = 64,                                 // ray pipeline: rays in flight (power of two; tuned after synthesis)
+    parameter integer slot_field_count = 16,                                 // ray pipeline: float3 fields per ray slot (power of two)
+    parameter integer stack_depth      = 64,                                 // ray pipeline: traversal stack entries per slot (as BVH.cs)
     parameter integer tag_bytes        = 2,                                  // tag on the *_tagged Floating-Point IPs (context, register); must match A_TUSER_Width in create_ip.tcl
     parameter integer CLK_HZ             = 100_000_000, // shared by uart_rx/uart_tx
     parameter integer BAUD               = 3_000_000,
@@ -198,10 +201,14 @@ module top #(
         .triangle_address(triangle_address),
         .triangle_write_data(triangle_write_data),
         .triangle_data(triangle_data),
+        .triangle_address_b({$clog2(max_tri_count){1'b0}}),   // port B: ray pipeline (roadmap step 7)
+        .triangle_data_b(),
         .material_write(material_write),
         .material_address(material_address),
         .material_write_data(material_write_data),
         .material_data(material_data),
+        .material_address_b({$clog2(max_mat_count){1'b0}}),   // port B: ray pipeline (roadmap step 7)
+        .material_data_b(),
         .light_write(light_write),
         .light_address(light_address),
         .light_write_data(light_write_data),
