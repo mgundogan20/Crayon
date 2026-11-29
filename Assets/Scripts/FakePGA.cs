@@ -89,6 +89,12 @@ public class FakePGA : MonoBehaviour
             if (materialId != 0 && RTObject.materials[materialId].emissionColor != Vector3.zero) lights.Add(triangleIndex);
         }
         light_triangles = lights.ToArray();
+
+        if (usingFPGA)
+        {
+            bvh.createTree();
+            LoadScene();
+        }
     }
 
     // Update is called once per frame: trace a frame as soon as the BVH is ready
@@ -267,6 +273,7 @@ public class FakePGA : MonoBehaviour
     // Sizes must match camera_bytes / pixel_bytes in top.v.
 
     const byte FpgaSync = 0xA5;
+    const byte FpgaLoadCommand = 0x5A;
     const byte FpgaRenderCommand = 0x5E;
     const int CameraBytes = 2 + 2 + 4 + 4 * 3 * 4 + 4;
     const int PixelBytes = 3 * 4;
@@ -385,6 +392,62 @@ public class FakePGA : MonoBehaviour
             Debug.Assert(stream.Length == 2 + CameraBytes);
             return stream.ToArray();
         }
+    }
+
+    void LoadScene()
+    {
+        if (!OpenFpga()) return;
+
+        BVH.Node[] nodes = bvh.Nodes;
+        List<Mat> materials = RTObject.materials;
+        byte[] packet;
+        using (MemoryStream stream = new MemoryStream())
+        using (BinaryWriter writer = new BinaryWriter(stream)) // little-endian
+        {
+            writer.Write(FpgaSync);
+            writer.Write(FpgaLoadCommand);
+            writer.Write((ushort)nodes.Length);
+            writer.Write((ushort)all_tri.Length);
+            writer.Write((byte)materials.Count);
+            writer.Write((ushort)light_triangles.Length);
+
+            foreach (BVH.Node node in nodes)
+            {
+                writer.Write(node.left);
+                writer.Write(node.right);
+                WriteVector(writer, node.aabbox.min);
+                WriteVector(writer, node.aabbox.max);
+            }
+            foreach (Triangle triangle in all_tri)
+            {
+                writer.Write(triangle.material_id);
+                WriteVector(writer, triangle.V0);
+                WriteVector(writer, triangle.E1);
+                WriteVector(writer, triangle.E2);
+                WriteVector(writer, triangle.N0);
+                WriteVector(writer, triangle.N1);
+                WriteVector(writer, triangle.N2);
+            }
+            foreach (Mat material in materials)
+            {
+                WriteVector(writer, material.diffuseColor);
+                WriteVector(writer, material.emissionColor);
+                writer.Write(material.smoothness);
+            }
+            foreach (int triangleIndex in light_triangles)
+                writer.Write((ushort)triangleIndex);
+
+            writer.Flush();
+            packet = stream.ToArray();
+        }
+
+        // A full scene takes about a second at 3 Mbaud, so don't time out while it goes out
+        fpgaSerial.WriteTimeout = SerialPort.InfiniteTimeout;
+        fpgaSerial.Write(packet, 0, packet.Length);
+        fpgaSerial.WriteTimeout = FpgaReadTimeoutMs;
+
+        Debug.Log("FakePGA: scene sent to the FPGA: " + nodes.Length + " nodes, " + all_tri.Length + " triangles, "
+                  + materials.Count + " materials, " + light_triangles.Length + " lights (" + packet.Length + " bytes)");
     }
 
     static void WriteVector(BinaryWriter writer, Vector3 vector)

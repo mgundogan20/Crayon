@@ -20,6 +20,8 @@ public class BVH : MonoBehaviour
 
     private List<Node> tree = new List<Node>();
     private Node[] nodes = new Node[0];
+    // The built tree, sent to the FPGA by FakePGA.LoadScene
+    public Node[] Nodes => nodes;
 
     // Set once createTree finishes, so FakePGA knows when it can start tracing
     public bool IsBuilt { get; private set; }
@@ -27,7 +29,6 @@ public class BVH : MonoBehaviour
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
-        Invoke("createTree", 0.01f);
     }
 
     // Update is called once per frame
@@ -36,7 +37,8 @@ public class BVH : MonoBehaviour
         
     }
 
-    void createTree(){
+    public void createTree(){
+        if (IsBuilt) return;
         Debug.Log("Starting tree gen");
         List<RTObject> meshes = GameObject.FindWithTag("FPGA").GetComponent<FakePGA>().loadedMeshes;
         Debug.Log(meshes);
