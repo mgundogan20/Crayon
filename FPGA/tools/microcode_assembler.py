@@ -25,6 +25,7 @@ Operands:
     #1e-7  #(0, 0, 1)        float constant (a scalar is broadcast), pooled per program
     #int(-1)                 raw 32-bit integer constant, broadcast
     @V0  @E1.x  @word3       record field: the 96 bits from that record word on
+    $root_node  $word2.x     uniform (scene-wide value on the engine's uniforms input)
     -operand                 negated source (sign bit of every lane flipped)
     f0..f7                   flag
 Macros (expanded into primitives; t is a scratch register):
@@ -217,6 +218,18 @@ def parse_source(program, text, line):
         if word >= isa.RECORD_BUFFER_WORDS:
             raise AssemblyError("line %d: record word %d out of range" % (line, word))
         source = Source("record", word, parse_swizzle(suffix or None, line))
+    elif text.startswith("$"):
+        name, _, suffix = text[1:].partition(".")
+        word_match = re.match(r"^word(\d+)$", name)
+        if word_match:
+            word = int(word_match.group(1))
+        elif name in isa.UNIFORM_FIELDS:
+            word = isa.UNIFORM_FIELDS[name]
+        else:
+            raise AssemblyError("line %d: unknown uniform $%s" % (line, name))
+        if word >= isa.UNIFORM_COUNT:
+            raise AssemblyError("line %d: uniform word %d out of range" % (line, word))
+        source = Source("uniform", word, parse_swizzle(suffix or None, line))
     else:
         name, _, suffix = text.partition(".")
         source = Source("register", parse_register_name(program, name, line), parse_swizzle(suffix or None, line))
@@ -461,8 +474,10 @@ def describe_source(source_bits, constants):
     elif kind == isa.SOURCE_KINDS["constant"]:
         lanes = constants[index] if index < len(constants) else (0, 0, 0)
         text = "#(%s)" % ", ".join("%g" % struct.unpack("<f", struct.pack("<I", lane))[0] for lane in lanes)
-    else:
+    elif kind == isa.SOURCE_KINDS["record"]:
         text = "@word%d" % index
+    else:
+        text = "$word%d" % index
     return negate + text + ("" if swizzle == "xyz" else "." + swizzle)
 
 

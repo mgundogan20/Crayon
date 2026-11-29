@@ -45,10 +45,12 @@ module stage_engine #(
     parameter integer load_latency      = 1,
     parameter integer slot_read_latency = 1,
     parameter integer stack_latency     = 1,
-    parameter integer random_latency    = 1
+    parameter integer random_latency    = 1,
+    parameter integer uniform_count     = 16                      // words on uniforms (microcode_isa UNIFORM_COUNT)
 )(
     input  wire                                  clk,
     input  wire                                  rst,
+    input  wire [uniform_count*float_bytes*8-1:0] uniforms,      // scene-wide values ($name sources), word 0 in the low bits
 
     input  wire                                  start_valid,
     output wire                                  start_ready,
@@ -409,6 +411,10 @@ module stage_engine #(
         .read_data_b(record_data_b)
     );
 
+    // Uniform sources: the 96 bits from word k on; words past the bus read as zero
+    wire [(uniform_count + (1 << SOURCE_INDEX_BITS) + 3)*FLOAT_BITS-1:0] uniform_words =
+        {{((1 << SOURCE_INDEX_BITS) + 3)*FLOAT_BITS{1'b0}}, uniforms};
+
     // Kind, swizzle and negate of one source
     function [VECTOR_BITS-1:0] operand(input [SOURCE_BITS-1:0] source, input [VECTOR_BITS-1:0] register_value,
                                        input [VECTOR_BITS-1:0] record_value);
@@ -419,7 +425,8 @@ module stage_engine #(
             case (source[SOURCE_KIND_OFFSET +: SOURCE_KIND_BITS])
                 SOURCE_REGISTER: lanes = register_value;
                 SOURCE_CONSTANT: lanes = constant_memory[source[SOURCE_INDEX_OFFSET +: SOURCE_INDEX_BITS]];
-                default:         lanes = record_value;
+                SOURCE_RECORD:   lanes = record_value;
+                default:         lanes = uniform_words[source[SOURCE_INDEX_OFFSET +: SOURCE_INDEX_BITS]*FLOAT_BITS +: VECTOR_BITS];
             endcase
             swizzle = source[SWIZZLE_OFFSET +: SWIZZLE_BITS];
             for (lane = 0; lane < 3; lane = lane + 1)

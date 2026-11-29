@@ -8,11 +8,13 @@ Two test sets, both checked bit for bit against the microcode interpreter:
                      program initialises all registers and flags, runs random
                      operations (every opcode, swizzles, negates, lane masks,
                      forward branches and jumps, NOPs, one bounded loop, loads, slot reads,
-                     stack, random), then stores every register and flag into
+                     stack, random, uniforms), then stores every register and flag into
                      slot fields 8..31 and exits to a random queue. Programs that
                      read anything unwritten or produce a NaN (the IP's NaN bit
                      patterns are not modelled) are regenerated.
-  engine_triangle_*  triangle.asm on TRIANGLE_JOB_COUNT random rays/triangles.
+  engine_triangle_*  triangle.asm on TRIANGLE_JOB_COUNT random rays/triangles, both
+                     modes, with random limits.
+Both sets share the uniform words in engine_uniforms.mem.
 Files go to FPGA/FPGA.srcs/sim_1/new/ (simulate.sh copies them to the run
 directory), with the counts in engine_vectors.vh.
 """
@@ -77,7 +79,9 @@ class ToyProgramWriter(object):
         suffix = "" if swizzle == "xyz" else "." + swizzle
         if choice < 0.15:
             return negate + "#" + FLOAT_CONSTANTS[self.random.randint(len(FLOAT_CONSTANTS))]
-        if choice < 0.27 and allow_record and self.loaded_kind is not None:
+        if choice < 0.21:
+            return negate + "$word%d%s" % (self.random.randint(0, isa.UNIFORM_COUNT), suffix)
+        if choice < 0.33 and allow_record and self.loaded_kind is not None:
             length = isa.RECORD_WORDS[self.loaded_kind]
             return negate + "@word%d%s" % (self.random.randint(0, length - 2), suffix)
         return negate + "r%d%s" % (self.register(), suffix)
@@ -209,9 +213,12 @@ def random_stream(random, length):
     return values
 
 
+UNIFORMS = []   # set by main
+
+
 def run_job(program, entry, memories, fields, stream):
     environment = interpreter.Environment(memories=memories, slot={field: list(lanes) for field, lanes in fields.items()},
-                                          random_values=list(stream))
+                                          random_values=list(stream), uniforms=UNIFORMS)
     interpreter.nan_seen[0] = False
     interpreter.run(program.words, program.constants, environment, entry=entry)
     if interpreter.nan_seen[0]:
@@ -304,12 +311,16 @@ def triangle_set(random):
         target = V0 + random.uniform(-0.3, 1.0) * E1 + random.uniform(-0.3, 1.0) * E2
         origin = random.uniform(-10, 10, 3)
         direction = E1.copy() if slot % 25 == 0 else target - origin
+        mode = 1 if slot % 3 == 2 else 0
+        limit = 1e10 if slot % 4 == 0 else random.uniform(0.3, 1.5)   # t = 1 at the target
         words = [0] + [float_word(component) for vector in (V0, E1, E2) for component in vector]
         words += [float_word(component) for component in (0, 0, 1) * 3]
         triangles.append(words)
         fields = {isa.SLOT_FIELDS["origin"]: [float_word(component) for component in origin],
                   isa.SLOT_FIELDS["direction"]: [float_word(component) for component in direction],
-                  isa.SLOT_FIELDS["candidate"]: [slot, 0, 0]}
+                  isa.SLOT_FIELDS["candidate"]: [slot, 0, 0],
+                  isa.SLOT_FIELDS["trace"]: [mode, float_word(limit), 0],
+                  isa.SLOT_FIELDS["closest"]: [float_word(limit), float_word(random.uniform(0, 1)), 0]}
         for field in range(FIELD_COUNT):
             initial_fields[(slot, field)] = fields.get(field, [0, 0, 0])
         jobs.append((0, slot))
@@ -319,7 +330,9 @@ def triangle_set(random):
         fields = {field: initial_fields[(slot, field)] for field in range(FIELD_COUNT)}
         environment = run_job(program, 0, memories, fields, [])
         exits[slot] = environment.exit_queue
-        hits += environment.exit_queue == program.queues["hit"]
+        closest = isa.SLOT_FIELDS["closest"]
+        hits += (environment.exit_queue == program.queues["occluded"]
+                 or environment.slot[closest] != initial_fields[(slot, closest)])
         for field in range(FIELD_COUNT):
             expected_fields[(slot, field)] = environment.slot.get(field, initial_fields[(slot, field)])
     write_set("engine_triangle", jobs, TRIANGLE_SLOT_COUNT, initial_fields, expected_fields, exits, {}, 1,
@@ -329,6 +342,8 @@ def triangle_set(random):
 
 def main():
     random = numpy.random.RandomState(4)
+    UNIFORMS[:] = random_stream(random, isa.UNIFORM_COUNT)
+    write_lines("engine_uniforms.mem", ["%08X" % value for value in UNIFORMS])
     toy_length = toy_set(random)
     triangle_set(random)
     program_depth = 1

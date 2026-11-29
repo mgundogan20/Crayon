@@ -18,12 +18,15 @@ Instruction word (INSTRUCTION_BITS = 46), from the least significant bit:
     source B            14   or a 14-bit immediate (IADD, branch target, LOAD
                              record kind, SLOAD/SSTORE slot field, EXIT queue)
 A source is, from its least significant bit:
-    index                5   register (0-15), constant (0-31) or record word (0-31)
-    kind                 2   0 register, 1 constant, 2 record word
+    index                5   register (0-15), constant (0-31), record word (0-31)
+                             or uniform word (0-UNIFORM_COUNT-1)
+    kind                 2   0 register, 1 constant, 2 record word, 3 uniform word
     swizzle              6   2 bits per lane, lane x first: which source lane feeds it
     negate               1   flips the sign bit of every lane
 A record-word source is the 96 bits starting at 32-bit word `index` of the
-record buffer (words past the record read as zero).
+record buffer (words past the record read as zero). A uniform-word source is
+the same for the engine's `uniforms` input: scene-wide values that top drives
+(UNIFORM_FIELDS), the same for every context; words past the bus read as zero.
 """
 
 OPCODE_BITS = 6
@@ -60,7 +63,7 @@ SOURCE_KIND_OFFSET = SOURCE_INDEX_OFFSET + SOURCE_INDEX_BITS
 SWIZZLE_OFFSET = SOURCE_KIND_OFFSET + SOURCE_KIND_BITS
 NEGATE_OFFSET = SWIZZLE_OFFSET + SWIZZLE_BITS
 
-SOURCE_KINDS = {"register": 0, "constant": 1, "record": 2}
+SOURCE_KINDS = {"register": 0, "constant": 1, "record": 2, "uniform": 3}
 FLAG_MODES = {"set": 0, "and": 1, "or": 2}
 
 # Opcodes: (number, unit). The unit says where the engine sends the operation;
@@ -107,13 +110,23 @@ RECORD_FIELDS = {
 RECORD_WORDS = {"node": 8, "triangle": 19, "material": 7, "light": 4}
 RECORD_BUFFER_WORDS = 32   # addressable words; only the record's own words are non-zero
 
-# Slot-memory fields (one float3 each). PROVISIONAL: roadmap step 5 defines the
-# real field groups; these are enough for the step-3 programs.
+# Uniform words (32 bits each) on the engine's uniforms input, driven by top.
+# Step 7 adds the light count, camera and resolution.
+UNIFORM_COUNT = 16
+UNIFORM_FIELDS = {
+    "root_node": 0,   # int: node_count - 1 (the root is the last node)
+}
+
+# Slot-memory fields (one float3 each; ray_slot_memory holds slot_field_count = 16).
+# Steps 6 (traversal) and 7 (shading) assign them.
 SLOT_FIELDS = {
     "origin": 0,
     "direction": 1,
-    "candidate": 2,   # .x = triangle index to test
-    "hit": 3,         # (t, u, v) of an accepted hit
+    "trace": 2,              # .x mode (int: 0 closest hit, 1 any hit), .y max_distance; set by the producer
+    "inverse_direction": 3,  # SafeInv(direction), computed by box.asm's new entry
+    "candidate": 4,          # .x triangle index for the Triangle engine
+    "closest": 5,            # (t, u, v) of the closest hit so far; t starts at max_distance
+    "hit_triangle": 6,       # .x triangle index of the closest hit, int -1 = none
 }
 
 
@@ -138,6 +151,7 @@ def verilog_header():
         "localparam integer FLAG_COUNT          = %d;" % FLAG_COUNT,
         "localparam integer CONSTANT_COUNT      = %d;" % CONSTANT_COUNT,
         "localparam integer RECORD_BUFFER_WORDS = %d;" % RECORD_BUFFER_WORDS,
+        "localparam integer UNIFORM_COUNT       = %d;" % UNIFORM_COUNT,
         "",
         "// Instruction fields",
         "localparam integer OPCODE_OFFSET       = %d;" % OPCODE_OFFSET,

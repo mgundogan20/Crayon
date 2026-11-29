@@ -91,8 +91,9 @@ def sign_extend(value, bits):
 class Environment(object):
     """What a context sees outside itself. Records are lists of 32-bit words."""
 
-    def __init__(self, memories=None, slot=None, random_values=None):
+    def __init__(self, memories=None, slot=None, random_values=None, uniforms=None):
         self.memories = memories or {}                  # kind name -> list of records
+        self.uniforms = list(uniforms or [])            # uniform words (isa.UNIFORM_FIELDS)
         self.slot = slot or {}                          # slot field number -> [x, y, z] words
         self.stack = []                                 # (node word, distance word)
         self.random_values = list(random_values or [])
@@ -154,8 +155,9 @@ def run(words, constants, environment, context=None, step_limit=100000, entry=0)
                                               context.record_length))
             lanes = [context.record[index + lane] if index + lane < isa.RECORD_BUFFER_WORDS else 0
                      for lane in range(3)]
-        else:
-            raise RuntimeError("bad source kind %d" % kind)
+        else:   # uniform
+            lanes = [environment.uniforms[index + lane] & MASK32 if index + lane < len(environment.uniforms) else 0
+                     for lane in range(3)]
         selected = [lanes[lane_selection[lane]] for lane in range(3)]
         if negate:
             selected = [lane ^ SIGN for lane in selected]

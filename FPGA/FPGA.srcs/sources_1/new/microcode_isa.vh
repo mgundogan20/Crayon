@@ -16,6 +16,7 @@ localparam integer REGISTER_COUNT      = 16;
 localparam integer FLAG_COUNT          = 8;
 localparam integer CONSTANT_COUNT      = 32;
 localparam integer RECORD_BUFFER_WORDS = 32;
+localparam integer UNIFORM_COUNT       = 16;
 
 // Instruction fields
 localparam integer OPCODE_OFFSET       = 0;
@@ -34,6 +35,7 @@ localparam integer NEGATE_OFFSET       = 13;
 localparam [SOURCE_KIND_BITS-1:0] SOURCE_REGISTER = 0;
 localparam [SOURCE_KIND_BITS-1:0] SOURCE_CONSTANT = 1;
 localparam [SOURCE_KIND_BITS-1:0] SOURCE_RECORD = 2;
+localparam [SOURCE_KIND_BITS-1:0] SOURCE_UNIFORM = 3;
 localparam [FLAG_MODE_BITS-1:0] FLAG_MODE_SET = 0;
 localparam [FLAG_MODE_BITS-1:0] FLAG_MODE_AND = 1;
 localparam [FLAG_MODE_BITS-1:0] FLAG_MODE_OR = 2;

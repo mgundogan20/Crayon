@@ -7,7 +7,11 @@ Prints 'N/N checks passed' and 'ALL TESTS PASSED' like the RTL testbenches.
     MIN/MAX on +-0, denormal flushing, integer ops, stack, branches
   - triangle.asm on the triangle_intersector_tb vectors
   - triangle.asm on random rays/triangles against a float32 port of
-    FakePGA.IntersectTriangle: hit/miss and (t, u, v) must be bit-identical
+    FakePGA.IntersectTriangle plus the traversal's range check
+    (1e-7 < t < limit), both modes: accept/reject and (t, u, v) bit-identical
+  - box.asm + triangle.asm in microcode_pipeline on the bvh_traversal_tb tree
+    (its known answers) and on random scenes, both modes, against float32
+    ports of BVH.ClosestHit / BVH.Occluded (traversal_reference.py)
 """
 import os
 import sys
@@ -18,6 +22,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import microcode_assembler as assembler          # noqa: E402
 import microcode_interpreter as interpreter      # noqa: E402
 import microcode_isa as isa                      # noqa: E402
+import microcode_pipeline as pipeline_model      # noqa: E402
+import traversal_reference as reference          # noqa: E402
 
 pass_count = 0
 fail_count = 0
@@ -123,6 +129,14 @@ def test_instructions():
             check("%s is an error" % label, True)
     check("masked lanes only", run_text("MOV r0.x, #1\nMOV r1.x, r0") is not None)
 
+    environment = interpreter.Environment(uniforms=[11, 22, 33, 44])
+    context = run_text("MOV r0, $root_node\nMOV r1, -$word2.zyx\nMOV r2, $word3", environment)
+    check("uniform word", context.registers[0] == [11, 22, 33])
+    check("uniform swizzle + negate", context.registers[1] == [0x80000000, 44 | 0x80000000, 33 | 0x80000000])
+    check("uniform past the bus reads zero", context.registers[2] == [44, 0, 0])
+    program = assembler.assemble(".queue done 0\nMOV r1, $root_node.x\nEXIT done")
+    check("uniform listing", "$word0" in assembler.listing(program))
+
 
 # ---- triangle.asm -----------------------------------------------------------
 
@@ -133,14 +147,20 @@ def triangle_record(material_id, V0, E1, E2, N1=(0, 0, 1), N2=(0, 0, 1), N3=(0, 
     return words
 
 
-def run_triangle(program, record, origin, direction):
+def run_triangle(program, record, origin, direction, mode=reference.CLOSEST, limit=1e10):
+    """(accepted, closest field): accepted = the hit is in range (closest mode: stored; any: occluded)."""
     slot = {isa.SLOT_FIELDS["origin"]: vector_words(*origin),
             isa.SLOT_FIELDS["direction"]: vector_words(*direction),
+            isa.SLOT_FIELDS["trace"]: [mode, word(limit), 0],
+            isa.SLOT_FIELDS["closest"]: [word(limit), 0, 0],
             isa.SLOT_FIELDS["candidate"]: [0, 0, 0]}
     environment = interpreter.Environment(memories={"triangle": [record]}, slot=slot)
     interpreter.run(program.words, program.constants, environment)
-    hit = environment.exit_queue == program.queues["hit"]
-    return hit, environment.slot.get(isa.SLOT_FIELDS["hit"])
+    if mode == reference.ANY:
+        return environment.exit_queue == program.queues["occluded"], None
+    stored = isa.SLOT_FIELDS["hit_triangle"] in environment.slot
+    check("triangle exits continue", environment.exit_queue == program.queues["continue"])
+    return stored, environment.slot[isa.SLOT_FIELDS["closest"]] if stored else None
 
 
 def intersect_reference(V0, E1, E2, origin, direction):
@@ -180,7 +200,7 @@ def test_triangle(program):
         ("inside", (0.25, 0.25, 1), (0, 0, -1), (1.0, 0.25, 0.25)),
         ("farther", (0.25, 0.5, 3), (0, 0, -1), (3.0, 0.25, 0.5)),
         ("edge u = 0", (0, 0.5, 1), (0, 0, -1), (1.0, 0.0, 0.5)),
-        ("behind", (0.25, 0.25, -1), (0, 0, -1), (-1.0, 0.25, 0.25)),
+        ("behind", (0.25, 0.25, -1), (0, 0, -1), None),   # t = -1: out of range
         ("u > 1", (2, 0.25, 1), (0, 0, -1), None),
         ("u < 0", (-0.5, 0.25, 1), (0, 0, -1), None),
         ("v < 0", (0.25, -0.5, 1), (0, 0, -1), None),
@@ -204,6 +224,7 @@ def test_triangle(program):
     mismatches, hits = 0, 0
     case_count = 4000
     for case in range(case_count):
+        mode = reference.ANY if case % 3 == 2 else reference.CLOSEST
         V0 = random.uniform(-5, 5, 3)
         E1 = random.uniform(-3, 3, 3)
         E2 = random.uniform(-3, 3, 3)
@@ -212,9 +233,15 @@ def test_triangle(program):
         direction = target - origin
         if case % 50 == 0:
             direction = E1.copy()                         # in the triangle plane: parallel
+        limit = 1e10 if case % 4 == 0 else random.uniform(0.3, 1.5)   # t = 1 at the target
         record = triangle_record(0, V0, E1, E2)
-        hit, result = run_triangle(program, record, origin, direction)
+        hit, result = run_triangle(program, record, origin, direction, mode, limit)
         reference_hit, reference_result = intersect_reference(V0, E1, E2, origin, direction)
+        if reference_hit:
+            t = numpy.float32(value(reference_result[0]))
+            reference_hit = t > numpy.float32(1e-7) and t < numpy.float32(limit)
+        if mode == reference.ANY:
+            reference_result = None
         hits += reference_hit
         if hit != reference_hit or (hit and result != reference_result):
             mismatches += 1
@@ -222,15 +249,77 @@ def test_triangle(program):
                 print("random case %d: interpreter %s %s, reference %s %s"
                       % (case, hit, result, reference_hit, reference_result))
     print("random triangles: %d cases, %d hits, %d mismatches" % (case_count, hits, mismatches))
-    check("random triangles bit-identical to IntersectTriangle", mismatches == 0)
-    check("random triangles cover hits and misses", 0.2 * case_count < hits < 0.9 * case_count)
+    check("random triangles bit-identical to IntersectTriangle + range", mismatches == 0)
+    check("random triangles cover hits and misses", 0.1 * case_count < hits < 0.9 * case_count)
+
+
+# ---- box.asm + triangle.asm (traversal) ----------------------------------------
+
+def load_program(name):
+    with open(os.path.join(assembler.microcode_directory, name + ".asm")) as source_file:
+        return assembler.assemble(source_file.read())
+
+
+def traversal_pipeline(scene):
+    uniforms = [0] * isa.UNIFORM_COUNT
+    uniforms[isa.UNIFORM_FIELDS["root_node"]] = len(scene["nodes"]) - 1
+    return pipeline_model.Pipeline({"box": load_program("box"), "triangle": load_program("triangle")},
+                                   pipeline_model.TRAVERSAL_ROUTES, reference.scene_records(scene), uniforms)
+
+
+def trace(pipeline, scene, ray):
+    _, mode, origin, direction, limit = ray
+    result = pipeline.run_ray(pipeline_model.traversal_fields(mode, origin, direction, limit), "box", "new")
+    expected = pipeline_model.reference_outcome(reference.reference_result(scene, mode, origin, direction, limit))
+    return pipeline_model.traversal_outcome(result), expected, result
+
+
+def test_traversal():
+    scene = reference.tree_scene()
+    pipeline = traversal_pipeline(scene)
+    for ray in scene["rays"]:
+        label = ray[0]
+        outcome, expected, result = trace(pipeline, scene, ray)
+        check("tree %s: matches the C# port" % label, outcome == expected, "%s vs %s" % (outcome, expected))
+        known = scene["expected"][label]
+        if outcome[0] == "closest":
+            check("tree %s: bvh_traversal_tb answer" % label, outcome[1] == (-1 if known is None else known))
+        else:
+            check("tree %s: bvh_traversal_tb answer" % label, outcome[1] == (known == "hit"))
+    # Culling as in bvh_traversal_tb: one triangle test for "above" and "below", none for "gap"
+    for label, tests in (("above", 1), ("below", 1), ("gap", 0)):
+        ray = [ray for ray in scene["rays"] if ray[0] == label][0]
+        _, _, result = trace(pipeline, scene, ray)
+        check("tree %s: %d triangle tests" % (label, tests),
+              sum(1 for program, _, _ in result.passes if program == "triangle") == tests)
+
+    random = numpy.random.RandomState(6)
+    totals = {"rays": 0, "mismatches": 0, "closest hits": 0, "occluded": 0, "passes": 0, "instructions": 0}
+    for scene_number in range(4):
+        scene = reference.random_scene(random, 48 + 16 * scene_number, 150)
+        pipeline = traversal_pipeline(scene)
+        for ray in scene["rays"]:
+            outcome, expected, result = trace(pipeline, scene, ray)
+            totals["rays"] += 1
+            totals["passes"] += len(result.passes)
+            totals["instructions"] += result.instructions
+            totals["closest hits"] += outcome[0] == "closest" and outcome[1] >= 0
+            totals["occluded"] += outcome == ("any", True)
+            if outcome != expected:
+                totals["mismatches"] += 1
+                if totals["mismatches"] <= 5:
+                    print("scene %d %s: pipeline %s, C# port %s" % (scene_number, ray[0], outcome, expected))
+    print("random traversals: %(rays)d rays, %(closest hits)d closest hits, %(occluded)d occluded, "
+          "%(passes)d passes, %(instructions)d instructions, %(mismatches)d mismatches" % totals)
+    check("random traversals bit-identical to ClosestHit / Occluded", totals["mismatches"] == 0)
+    check("random traversals cover hits", totals["closest hits"] > 100 and totals["occluded"] > 40)
 
 
 def main():
     test_instructions()
-    with open(os.path.join(assembler.microcode_directory, "triangle.asm")) as source_file:
-        program = assembler.assemble(source_file.read())
+    program = load_program("triangle")
     test_triangle(program)
+    test_traversal()
     print("")
     print("%d/%d checks passed" % (pass_count, pass_count + fail_count))
     print("ALL TESTS PASSED" if fail_count == 0 else "TESTS FAILED")
