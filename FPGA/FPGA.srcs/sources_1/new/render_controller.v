@@ -13,6 +13,9 @@ module render_controller #(
     parameter integer max_tri_count    = (2**11)-1,
     parameter integer node_bytes       = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer max_tree_depth   = 12,
+    parameter integer light_bytes      = 2,                                    // u16 triangle index of an emissive triangle
+    parameter integer max_light_count  = 64,
+    parameter integer light_address_bytes = 2,                                 // u16 light count
     parameter integer float_bytes      = 4,                                    // IEEE-754 single
     parameter integer vector_bytes     = 3*4,                                  // float3 x, y, z (x in the low bytes)
     parameter integer resolution_bytes = 2,                                    // u16 pixel count / pixel coordinate
@@ -33,6 +36,10 @@ module render_controller #(
     input  wire [vector_bytes*8-1:0]        camera_up,
     input  wire [float_bytes*8-1:0]         angle_step,
 
+    // Scene (from uart_parser)
+    input  wire [max_tree_depth-1:0]        root_node,
+    input  wire [light_address_bytes*8-1:0] light_count,
+
     // Scene memory read ports
     output wire [max_tree_depth-1:0]        node_address,
     input  wire [node_bytes*8-1:0]          node_data,
@@ -40,6 +47,8 @@ module render_controller #(
     input  wire [tri_bytes*8-1:0]           triangle_data,
     output wire [$clog2(max_mat_count)-1:0] material_address,
     input  wire [mat_bytes*8-1:0]           material_data,
+    output wire [$clog2(max_light_count)-1:0] light_address,
+    input  wire [light_bytes*8-1:0]         light_data,
 
     // Finished pixels (to frame_sender)
     output reg  [pixel_bytes*8-1:0]         pixel_data,
@@ -114,6 +123,9 @@ module render_controller #(
         .max_tri_count(max_tri_count),
         .node_bytes(node_bytes),
         .max_tree_depth(max_tree_depth),
+        .light_bytes(light_bytes),
+        .max_light_count(max_light_count),
+        .light_address_bytes(light_address_bytes),
         .float_bytes(float_bytes),
         .vector_bytes(vector_bytes),
         .resolution_bytes(resolution_bytes),
@@ -128,12 +140,16 @@ module render_controller #(
         .ray_origin(ray_origin),
         .ray_direction(ray_direction),
         .random_value(random_value),
+        .root_node(root_node),
+        .light_count(light_count),
         .node_address(node_address),
         .node_data(node_data),
         .triangle_address(triangle_address),
         .triangle_data(triangle_data),
         .material_address(material_address),
         .material_data(material_data),
+        .light_address(light_address),
+        .light_data(light_data),
         .done(trace_done),
         .color(trace_color)
     );
