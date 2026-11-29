@@ -12,7 +12,7 @@ module bounce_ray #(
     parameter integer tri_bytes    = 4+(3*4)+(3*4)+(3*4)+(3*4)+(3*4)+(3*4),  // int material_id, float3 V0, E1, E2, N1, N2, N3
     parameter integer float_bytes  = 4,                                      // IEEE-754 single
     parameter integer vector_bytes = 3*4,                                    // float3 x, y, z (x in the low bytes)
-    parameter integer pixel_bytes  = 3*4,                                    // float3 accumulated color
+    parameter integer color_bytes  = 3*4,                                    // float3 accumulated color
     parameter integer seed_bytes   = 4                                       // u32 random seed / random value
 )(
     input  wire                      clk,
@@ -20,8 +20,8 @@ module bounce_ray #(
     input  wire                      start,
     input  wire [vector_bytes*8-1:0] ray_origin,
     input  wire [vector_bytes*8-1:0] ray_direction,
-    input  wire [pixel_bytes*8-1:0]  ray_color,
-    input  wire [pixel_bytes*8-1:0]  accumulated_color,
+    input  wire [color_bytes*8-1:0]  ray_color,
+    input  wire [color_bytes*8-1:0]  accumulated_color,
     input  wire                      hit,
     input  wire [float_bytes*8-1:0]  distance,
     input  wire [float_bytes*8-1:0]  barycentric_u,
@@ -32,8 +32,8 @@ module bounce_ray #(
     output reg                       done,
     output reg  [vector_bytes*8-1:0] next_origin,
     output reg  [vector_bytes*8-1:0] next_direction,
-    output reg  [pixel_bytes*8-1:0]  next_ray_color,
-    output reg  [pixel_bytes*8-1:0]  next_accumulated_color,
+    output reg  [color_bytes*8-1:0]  next_ray_color,
+    output reg  [color_bytes*8-1:0]  next_accumulated_color,
     output reg  [vector_bytes*8-1:0] shading_normal      // valid after a hit; used by the shadow ray
 );
 

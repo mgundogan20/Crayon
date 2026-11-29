@@ -268,15 +268,18 @@ public class FakePGA : MonoBehaviour
     //
     // Request: A5 5E + 60-byte camera record <HHI13f>:
     //   x_resolution, y_resolution, seed, origin.xyz, forward.xyz, right.xyz, up.xyz, angle_step
-    // Reply: x_resolution * y_resolution pixels of <3f> accumulated color (12 bytes),
-    //   row-major from y = 0, so pixel i is at x = i % width, y = i / width.
-    // Sizes must match camera_bytes / pixel_bytes in top.v.
+    // Reply: x_resolution * y_resolution pixel records <I3f> (16 bytes): pixel index, accumulated color.
+    //   Pixel index i is at x = i % width, y = i / width; records may arrive in any order.
+    // Scene load (LoadScene): light records are <i3f>, the light triangle's material_id and V0.
+    // Sizes must match camera_bytes / pixel_index_bytes / color_bytes / pixel_bytes / light_bytes in top.v.
 
     const byte FpgaSync = 0xA5;
     const byte FpgaLoadCommand = 0x5A;
     const byte FpgaRenderCommand = 0x5E;
     const int CameraBytes = 2 + 2 + 4 + 4 * 3 * 4 + 4;
-    const int PixelBytes = 3 * 4;
+    const int PixelIndexBytes = 4;                    // u32 y * width + x
+    const int ColorBytes = 3 * 4;                     // float3 accumulated color
+    const int PixelBytes = PixelIndexBytes + ColorBytes;
     const int FpgaReadTimeoutMs = 2000; // longest silence allowed between received bytes
 
     SerialPort fpgaSerial;
@@ -434,8 +437,12 @@ public class FakePGA : MonoBehaviour
                 WriteVector(writer, material.emissionColor);
                 writer.Write(material.smoothness);
             }
+            // Light: the emissive triangle's material_id and V0, so the hardware needn't look up the triangle
             foreach (int triangleIndex in light_triangles)
-                writer.Write((ushort)triangleIndex);
+            {
+                writer.Write(all_tri[triangleIndex].material_id);
+                WriteVector(writer, all_tri[triangleIndex].V0);
+            }
 
             writer.Flush();
             packet = stream.ToArray();
@@ -470,17 +477,22 @@ public class FakePGA : MonoBehaviour
         return frame;
     }
 
-    // Pixel i of the reply is (x = i % width, y = i / width); only accum_col is used by RenderFrame
+    // Each record carries its pixel index i = y * width + x, so records may arrive in any order;
+    // only accum_col is used by RenderFrame
     static RTRay[,] DecodeFpgaFrame(byte[] frame, int width, int height)
     {
         RTRay[,] rays = new RTRay[width, height];
-        for (int pixel = 0; pixel < width * height; pixel++)
+        for (int record = 0; record < width * height; record++)
         {
-            int offset = pixel * PixelBytes;
-            rays[pixel % width, pixel / width].accum_col = new Vector3(
-                System.BitConverter.ToSingle(frame, offset),
-                System.BitConverter.ToSingle(frame, offset + 4),
-                System.BitConverter.ToSingle(frame, offset + 8));
+            int offset = record * PixelBytes;
+            uint receivedIndex = System.BitConverter.ToUInt32(frame, offset);
+            if (receivedIndex >= (uint)(width * height)) continue; // corrupt record: leave the pixel black
+            int pixelIndex = (int)receivedIndex;
+            int colorOffset = offset + PixelIndexBytes;
+            rays[pixelIndex % width, pixelIndex / width].accum_col = new Vector3(
+                System.BitConverter.ToSingle(frame, colorOffset),
+                System.BitConverter.ToSingle(frame, colorOffset + 4),
+                System.BitConverter.ToSingle(frame, colorOffset + 8));
         }
         return rays;
     }

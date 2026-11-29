@@ -27,7 +27,7 @@ module uart_parser #(
     parameter integer tri_address_bytes  = 2,
     parameter integer node_bytes     = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer node_address_bytes  = 2,
-    parameter integer light_bytes         = 2,                                // u16 triangle index of an emissive triangle
+    parameter integer light_bytes         = 4+(3*4),                                // int material_id, float3 V0 of an emissive triangle
     parameter integer light_address_bytes = 2,                                // u16 light count
     parameter integer camera_bytes   = 2+2+4+(4*3*4)+4,                      // u16 x_resolution, y_resolution, u32 seed, float3 origin, forward, right, up, float angle_step
     parameter integer loader_data_bytes    = (tri_bytes > node_bytes) ? ((tri_bytes > mat_bytes) ? tri_bytes : mat_bytes) : ((node_bytes > mat_bytes) ? node_bytes : mat_bytes),    // widest scene record

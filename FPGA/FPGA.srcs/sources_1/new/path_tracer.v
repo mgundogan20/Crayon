@@ -18,14 +18,14 @@ module path_tracer #(
     parameter integer max_tri_count    = (2**11)-1,
     parameter integer node_bytes       = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer max_tree_depth   = 12,
-    parameter integer light_bytes      = 2,                                    // u16 triangle index of an emissive triangle
+    parameter integer light_bytes      = 4+(3*4),                                    // int material_id, float3 V0 of an emissive triangle
     parameter integer max_light_count  = 64,
     parameter integer light_address_bytes = 2,                                 // u16 light count
     parameter integer float_bytes      = 4,                                    // IEEE-754 single
     parameter integer vector_bytes     = 3*4,                                  // float3 x, y, z (x in the low bytes)
     parameter integer resolution_bytes = 2,                                    // u16 pixel count / pixel coordinate
     parameter integer seed_bytes       = 4,                                    // u32 random seed / random value
-    parameter integer pixel_bytes      = 3*4,                                  // float3 accumulated color
+    parameter integer color_bytes      = 3*4,                                  // float3 accumulated color
     parameter integer num_bounces      = 3
 )(
     input  wire                               clk,
@@ -47,7 +47,7 @@ module path_tracer #(
     output reg  [$clog2(max_light_count)-1:0] light_address,
     input  wire [light_bytes*8-1:0]           light_data,
     output reg                                done,
-    output reg  [pixel_bytes*8-1:0]           color
+    output reg  [color_bytes*8-1:0]           color
 );
 
     `include "float_functions.vh"
@@ -58,13 +58,16 @@ module path_tracer #(
     // Triangle fields: int material id first, then six float3
     localparam integer MATERIAL_ID_BITS = (tri_bytes - 6*vector_bytes)*8;
     localparam integer V0_OFFSET        = MATERIAL_ID_BITS;
+    // Light fields: int material_id, float3 V0 (the light's triangle, copied by FakePGA.LoadScene)
+    localparam integer LIGHT_MATERIAL_ID_BITS = (light_bytes - vector_bytes)*8;
+    localparam integer LIGHT_V0_OFFSET        = LIGHT_MATERIAL_ID_BITS;
     // Material fields: float3 diffuse, float3 emission, byte smoothness
     localparam integer EMISSION_OFFSET  = VECTOR_BITS;
 
     localparam [FLOAT_BITS-1:0] FAR_DISTANCE    = 32'h501502F9;   // 1e10, first_hit.distance in BounceBVH
     localparam [FLOAT_BITS-1:0] SHADOW_FRACTION = 32'h3F7FBE77;   // 0.999
     localparam [seed_bytes*8-1:0] SEED_SALT     = 32'h9E3779B9;   // decorrelates from ray_generator's stream
-    localparam [pixel_bytes*8-1:0] WHITE        = {3{FLOAT_ONE}};
+    localparam [color_bytes*8-1:0] WHITE        = {3{FLOAT_ONE}};
 
     localparam [2:0] ADD = 3'd0, SUBTRACT = 3'd1, MULTIPLY = 3'd2, MULTIPLY_ADD = 3'd3,
                      DOT = 3'd4, CROSS = 3'd5;
@@ -79,8 +82,6 @@ module path_tracer #(
     localparam [4:0] SHADE_WAIT            = 5'd7;
     localparam [4:0] LIGHT_WAIT            = 5'd8;
     localparam [4:0] LIGHT_LATCH           = 5'd9;
-    localparam [4:0] LIGHT_TRIANGLE_WAIT   = 5'd10;
-    localparam [4:0] LIGHT_TRIANGLE_LATCH  = 5'd11;
     localparam [4:0] LIGHT_MATERIAL_WAIT   = 5'd12;
     localparam [4:0] LIGHT_MATERIAL_LATCH  = 5'd13;
     localparam [4:0] SHADOW_ISSUE          = 5'd14;
@@ -185,7 +186,7 @@ module path_tracer #(
         .tri_bytes(tri_bytes),
         .float_bytes(float_bytes),
         .vector_bytes(vector_bytes),
-        .pixel_bytes(pixel_bytes),
+        .color_bytes(color_bytes),
         .seed_bytes(seed_bytes)
     ) bounce_ray (
         .clk(clk),
@@ -397,16 +398,10 @@ module path_tracer #(
                 // ---- shadow ray: fetch the light ----------------------------------
                 LIGHT_WAIT: state <= LIGHT_LATCH;
 
+                // The light record carries its triangle's V0 and material id
                 LIGHT_LATCH: begin
-                    own_triangle_address <= light_data[TRIANGLE_BITS-1:0];
-                    state                <= LIGHT_TRIANGLE_WAIT;
-                end
-
-                LIGHT_TRIANGLE_WAIT: state <= LIGHT_TRIANGLE_LATCH;
-
-                LIGHT_TRIANGLE_LATCH: begin
-                    light_vertex     <= triangle_data[V0_OFFSET +: VECTOR_BITS];
-                    material_address <= triangle_data[0 +: MATERIAL_ID_BITS];
+                    light_vertex     <= light_data[LIGHT_V0_OFFSET +: VECTOR_BITS];
+                    material_address <= light_data[0 +: LIGHT_MATERIAL_ID_BITS];
                     state            <= LIGHT_MATERIAL_WAIT;
                 end
 

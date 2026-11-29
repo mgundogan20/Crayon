@@ -6,7 +6,7 @@ module scene_memory #(
     parameter integer max_tri_count  = (2**11)-1,
     parameter integer node_bytes     = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer max_tree_depth = 12,
-    parameter integer light_bytes     = 2,                                   // u16 triangle index of an emissive triangle
+    parameter integer light_bytes     = 4+(3*4),                                   // int material_id, float3 V0 of an emissive triangle
     parameter integer max_light_count = 64
 )(
     input  wire                             clk,

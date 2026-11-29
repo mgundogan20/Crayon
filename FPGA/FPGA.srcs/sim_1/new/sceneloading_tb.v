@@ -35,14 +35,16 @@ module sceneloading_tb #(
     parameter integer max_tri_count      = (2**11)-1,
     parameter integer node_bytes         = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer max_tree_depth     = 12,
-    parameter integer light_bytes        = 2,                                    // u16 triangle index of an emissive triangle
+    parameter integer light_bytes        = 4+(3*4),                                    // int material_id, float3 V0 of an emissive triangle
     parameter integer max_light_count    = 64,
     parameter integer float_bytes        = 4,                                    // IEEE-754 single
     parameter integer vector_bytes       = 3*4,                                  // float3 x, y, z (x in the low bytes)
     parameter integer resolution_bytes   = 2,                                    // u16 pixel count / pixel coordinate
     parameter integer seed_bytes         = 4,                                    // u32 random seed / random value
     parameter integer camera_bytes       = 2+2+4+(4*3*4)+4,                      // u16 x_resolution, y_resolution, u32 seed, float3 origin, forward, right, up, float angle_step
-    parameter integer pixel_bytes        = 3*4,                                  // float3 accumulated color
+    parameter integer color_bytes        = 3*4,                                  // float3 accumulated color
+    parameter integer pixel_index_bytes  = 4,                                    // u32 pixel index = y * x_resolution + x
+    parameter integer pixel_bytes        = 4+(3*4),                              // u32 pixel index, float3 accumulated color
     parameter integer CLK_HZ             = 100_000_000,
     parameter integer BAUD               = 10_000_000,
     parameter integer mat_address_bytes  = 1,
@@ -83,6 +85,8 @@ module sceneloading_tb #(
         .resolution_bytes(resolution_bytes),
         .seed_bytes(seed_bytes),
         .camera_bytes(camera_bytes),
+        .color_bytes(color_bytes),
+        .pixel_index_bytes(pixel_index_bytes),
         .pixel_bytes(pixel_bytes),
         .CLK_HZ(CLK_HZ),
         .BAUD(BAUD),
@@ -253,20 +257,23 @@ module sceneloading_tb #(
         end
     endtask
 
-    // Receives one pixel from uart_tx
-    task receive_pixel(output [pixel_bytes*8-1:0] received);
+    // Receives one pixel record <I3f> from uart_tx: index first, then the color
+    task receive_pixel(output [pixel_index_bytes*8-1:0] index, output [color_bytes*8-1:0] color);
         integer k;
         reg [7:0] received_byte;
+        reg [pixel_bytes*8-1:0] record;
         begin
             for (k = 0; k < pixel_bytes; k = k + 1) begin
                 recv_byte(received_byte);
-                received[8*k +: 8] = received_byte;
+                record[8*k +: 8] = received_byte;
             end
+            index = record[0 +: pixel_index_bytes*8];
+            color = record[pixel_index_bytes*8 +: color_bytes*8];
         end
     endtask
 
     task check_pixel_condition(input integer x, input integer y, input [8*24-1:0] what,
-                               input condition, input [pixel_bytes*8-1:0] received);
+                               input condition, input [color_bytes*8-1:0] received);
         begin
             if (condition)
                 pass_count = pass_count + 1;
@@ -322,8 +329,10 @@ module sceneloading_tb #(
     reg [tri_bytes*8-1:0]  scene_triangle [0:SCENE_TRIANGLE_COUNT-1];
     reg [mat_bytes*8-1:0]  scene_material [0:SCENE_MATERIAL_COUNT-1];
     reg [light_bytes*8-1:0] scene_light   [0:SCENE_LIGHT_COUNT-1];
-    reg [pixel_bytes*8-1:0] sky;
-    reg [pixel_bytes*8-1:0] received_pixel;
+    reg [color_bytes*8-1:0] sky;
+    reg [color_bytes*8-1:0] received_pixel;
+    reg [pixel_index_bytes*8-1:0] received_index;
+    integer index_mismatches;
     integer floor_pixels, sky_pixels;
 
     function [node_bytes*8-1:0] make_node(input integer left, input integer right,
@@ -391,9 +400,9 @@ module sceneloading_tb #(
                                  f32(1*i), f32(1*i), f32(1*i)};
         end
 
-        // light i = triangle 3i + 1
+        // light i = {material_id = i, V0 = (i, i+1, i+2) mod 10}
         for (i = 0; i < TEST_LIGHT_COUNT; i = i + 1)
-            light_value[i] = 3*i + 1;
+            light_value[i] = {f32((i+2) % 10), f32((i+1) % 10), f32(i % 10), i[31:0]};
 
         // ---- LOAD ------------------------------------------------------
         send_byte(SYNC);
@@ -464,8 +473,9 @@ module sceneloading_tb #(
         scene_material[0] = {8'd0,  sky,                 vector_bits(0, 0, 0)};
         scene_material[1] = {8'd0,  vector_bits(0, 0, 0), vector_bits(0.5, 0.5, 0.5)};
         scene_material[2] = {8'd0,  vector_bits(5, 5, 5), vector_bits(0, 0, 0)};
-        scene_light[0] = 2;
-        scene_light[1] = 3;
+        // Lights {V0, material_id}: the two ceiling triangles 2 and 3
+        scene_light[0] = {vector_bits(-1, 4, 4), 32'd2};
+        scene_light[1] = {vector_bits(1, 4, 6),  32'd2};
 
         send_byte(SYNC);
         send_byte(CMD_LOAD);
@@ -479,7 +489,7 @@ module sceneloading_tb #(
         for (i = 0; i < SCENE_LIGHT_COUNT;    i = i + 1) send_light_record(scene_light[i]);
         repeat (10) @(posedge clk);
         check_value("valid scene root node", SCENE_NODE_COUNT-1, dut.root_node);
-        check_value("valid scene light[1]", 3, dut.scene_memory.light_mem.memory[1]);
+        check_value("valid scene light[1]", scene_light[1], dut.scene_memory.light_mem.memory[1]);
 
         // ---- RENDER ----------------------------------------------------
         // Camera at (0, 1, 0) looking along +z with a 60 degree vertical field of view
@@ -498,11 +508,17 @@ module sceneloading_tb #(
         // Pixels arrive row-major from y = 0. Rows below the centre (y < 4) look
         // down at the floor; rows above it (y > 4) look up past the light into
         // the sky. Row 4 is horizontal and may go either way.
-        floor_pixels = 0;
-        sky_pixels   = 0;
+        floor_pixels     = 0;
+        sky_pixels       = 0;
+        index_mismatches = 0;
         for (y = 0; y < TEST_Y_RESOLUTION; y = y + 1) begin
             for (x = 0; x < TEST_X_RESOLUTION; x = x + 1) begin
-                receive_pixel(received_pixel);
+                receive_pixel(received_index, received_pixel);
+                // The old path sends pixels in order, so the index must be y * width + x
+                if (received_index !== y * TEST_X_RESOLUTION + x) begin
+                    $display("pixel(%0d,%0d): index %0d", x, y, received_index);
+                    index_mismatches = index_mismatches + 1;
+                end
                 if (y > TEST_Y_RESOLUTION/2) begin
                     check_pixel_condition(x, y, "sky", received_pixel === sky, received_pixel);
                     sky_pixels = sky_pixels + 1;
@@ -516,6 +532,7 @@ module sceneloading_tb #(
         end
         $display("frame: %0d sky and %0d floor pixels checked", sky_pixels, floor_pixels);
         $display("frame: %0d pixels received", TEST_PIXEL_COUNT);
+        check_value("pixel index mismatches", 0, index_mismatches);
 
         // Camera fields as decoded by camera_register
         check_value("camera x_resolution", TEST_X_RESOLUTION, dut.camera_register.x_resolution);

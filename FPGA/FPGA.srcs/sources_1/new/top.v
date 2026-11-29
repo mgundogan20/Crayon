@@ -25,14 +25,17 @@ module top #(
     parameter integer max_tri_count  = (2**11)-1,
     parameter integer node_bytes     = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer max_tree_depth = 12,
-    parameter integer light_bytes     = 2,                                   // u16 triangle index of an emissive triangle (FakePGA.light_triangles)
+    parameter integer light_bytes     = 4+(3*4),                             // int material_id, float3 V0 of an emissive triangle (FakePGA.light_triangles)
     parameter integer max_light_count = 64,                                  // light list capacity
     parameter integer float_bytes      = 4,                                  // IEEE-754 single
     parameter integer vector_bytes     = 3*4,                                // float3 x, y, z (x in the low bytes)
     parameter integer resolution_bytes = 2,                                  // u16 pixel count / pixel coordinate
     parameter integer seed_bytes       = 4,                                  // u32 random seed / random value
     parameter integer camera_bytes     = 2+2+4+(4*3*4)+4,                    // u16 x_resolution, y_resolution, u32 seed, float3 origin, forward, right, up, float angle_step
-    parameter integer pixel_bytes      = 3*4,                                // float3 accumulated color
+    parameter integer color_bytes      = 3*4,                                // float3 accumulated color
+    parameter integer pixel_index_bytes = 4,                                 // u32 pixel index = y * x_resolution + x
+    parameter integer pixel_bytes      = 4+(3*4),                            // u32 pixel index, float3 accumulated color (one record sent to the PC)
+    parameter integer tag_bytes        = 2,                                  // tag on the *_tagged Floating-Point IPs (context, register); must match A_TUSER_Width in create_ip.tcl
     parameter integer CLK_HZ             = 100_000_000, // shared by uart_rx/uart_tx
     parameter integer BAUD               = 3_000_000,
     parameter integer mat_address_bytes  = 1,
@@ -266,6 +269,8 @@ module top #(
         .vector_bytes(vector_bytes),
         .resolution_bytes(resolution_bytes),
         .seed_bytes(seed_bytes),
+        .color_bytes(color_bytes),
+        .pixel_index_bytes(pixel_index_bytes),
         .pixel_bytes(pixel_bytes)
     ) render_controller (
         .clk(clk),

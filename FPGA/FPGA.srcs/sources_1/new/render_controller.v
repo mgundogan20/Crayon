@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 // Renders one frame per camera_valid pulse. Walks the pixels row by row
 // (y outer from 0, x inner from 0, matching FakePGA's decoding), and for each
-// pixel runs ray_generator, then path_tracer, then hands the color to
-// frame_sender (pixel_valid/pixel_ready). frame_busy is high from the start
+// pixel runs ray_generator, then path_tracer, then hands the pixel record
+// {color, pixel index = y * x_resolution + x} (index in the low bytes, so it is
+// sent first) to frame_sender (pixel_valid/pixel_ready). frame_busy is high from the start
 // of a frame until its last pixel has been handed over. A frame with a zero
 // resolution is ignored. The random generator is reseeded with the camera's
 // seed at the start of every frame and advances once per pixel.
@@ -13,14 +14,16 @@ module render_controller #(
     parameter integer max_tri_count    = (2**11)-1,
     parameter integer node_bytes       = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer max_tree_depth   = 12,
-    parameter integer light_bytes      = 2,                                    // u16 triangle index of an emissive triangle
+    parameter integer light_bytes      = 4+(3*4),                                    // int material_id, float3 V0 of an emissive triangle
     parameter integer max_light_count  = 64,
     parameter integer light_address_bytes = 2,                                 // u16 light count
     parameter integer float_bytes      = 4,                                    // IEEE-754 single
     parameter integer vector_bytes     = 3*4,                                  // float3 x, y, z (x in the low bytes)
     parameter integer resolution_bytes = 2,                                    // u16 pixel count / pixel coordinate
     parameter integer seed_bytes       = 4,                                    // u32 random seed / random value
-    parameter integer pixel_bytes      = 3*4                                   // float3 accumulated color
+    parameter integer color_bytes      = 3*4,                                  // float3 accumulated color
+    parameter integer pixel_index_bytes = 4,                                   // u32 pixel index = y * x_resolution + x
+    parameter integer pixel_bytes      = 4+(3*4)                               // u32 pixel index, float3 accumulated color
 )(
     input  wire                             clk,
     input  wire                             rst,
@@ -67,6 +70,7 @@ module render_controller #(
     reg [2:0]  state;
     reg [resolution_bytes*8-1:0] pixel_x;
     reg [resolution_bytes*8-1:0] pixel_y;
+    reg [pixel_index_bytes*8-1:0] pixel_index;  // y * x_resolution + x, counted instead of multiplied
     reg                          ray_start;
     reg                          trace_start;
     reg                          random_advance;
@@ -114,7 +118,7 @@ module render_controller #(
 
     // ---- tracing ------------------------------------------------------
     wire                     trace_done;
-    wire [pixel_bytes*8-1:0] trace_color;
+    wire [color_bytes*8-1:0] trace_color;
 
     path_tracer #(
         .mat_bytes(mat_bytes),
@@ -130,7 +134,7 @@ module render_controller #(
         .vector_bytes(vector_bytes),
         .resolution_bytes(resolution_bytes),
         .seed_bytes(seed_bytes),
-        .pixel_bytes(pixel_bytes)
+        .color_bytes(color_bytes)
     ) path_tracer (
         .clk(clk),
         .rst(rst),
@@ -160,6 +164,7 @@ module render_controller #(
             state          <= IDLE;
             pixel_x        <= 0;
             pixel_y        <= 0;
+            pixel_index    <= 0;
             ray_start      <= 1'b0;
             trace_start    <= 1'b0;
             random_advance <= 1'b0;
@@ -178,6 +183,7 @@ module render_controller #(
                     if (camera_valid && x_resolution != 0 && y_resolution != 0) begin
                         pixel_x    <= 0;
                         pixel_y    <= 0;
+                        pixel_index <= 0;
                         frame_busy <= 1'b1;
                         state      <= GENERATE;
                     end
@@ -197,7 +203,7 @@ module render_controller #(
 
                 WAIT_COLOR: begin
                     if (trace_done) begin
-                        pixel_data  <= trace_color;
+                        pixel_data  <= {trace_color, pixel_index};
                         pixel_valid <= 1'b1;
                         state       <= SEND;
                     end
@@ -208,6 +214,7 @@ module render_controller #(
                         // Handed over on this edge.
                         pixel_valid    <= 1'b0;
                         random_advance <= 1'b1;
+                        pixel_index    <= pixel_index + 1'b1;
                         if (pixel_x == x_resolution - 1) begin
                             pixel_x <= 0;
                             if (pixel_y == y_resolution - 1) begin

@@ -4,7 +4,7 @@
 // first through uart_tx, so the next pixel can be computed meanwhile.
 // pixel_ready is high whenever the buffer is free.
 module frame_sender #(
-    parameter integer pixel_bytes = 3*4   // float3 accumulated color
+    parameter integer pixel_bytes = 4+(3*4)   // u32 pixel index, float3 accumulated color
 )(
     input  wire                     clk,
     input  wire                     rst,
