@@ -27,12 +27,14 @@ module memory_arbiter #(
     parameter integer max_tri_count        = (2**11)-1,
     parameter integer node_bytes           = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer max_tree_depth       = 12,
+    parameter integer light_bytes          = 2,                                    // u16 triangle index of an emissive triangle
+    parameter integer max_light_count      = 64,
     parameter integer loader_data_bytes    = (tri_bytes > node_bytes) ? ((tri_bytes > mat_bytes) ? tri_bytes : mat_bytes) : ((node_bytes > mat_bytes) ? node_bytes : mat_bytes),    // widest scene record
     parameter integer loader_address_bytes = 2                                     // widest record address
 )(
     // Loader (uart_parser)
     input  wire                              loader_write,
-    input  wire [1:0]                        loader_select,     // 0 = node, 1 = triangle, 2 = material
+    input  wire [1:0]                        loader_select,     // 0 = node, 1 = triangle, 2 = material, 3 = light
     input  wire [loader_address_bytes*8-1:0] loader_address,
     input  wire [loader_data_bytes*8-1:0]    loader_data,       // record in the low bytes
 
@@ -40,6 +42,7 @@ module memory_arbiter #(
     input  wire [max_tree_depth-1:0]         tracer_node_address,
     input  wire [$clog2(max_tri_count)-1:0]  tracer_triangle_address,
     input  wire [$clog2(max_mat_count)-1:0]  tracer_material_address,
+    input  wire [$clog2(max_light_count)-1:0] tracer_light_address,
 
     // Memory ports (scene_memory)
     output wire                              node_write,
@@ -50,12 +53,16 @@ module memory_arbiter #(
     output wire [tri_bytes*8-1:0]            triangle_write_data,
     output wire                              material_write,
     output wire [$clog2(max_mat_count)-1:0]  material_address,
-    output wire [mat_bytes*8-1:0]            material_write_data
+    output wire [mat_bytes*8-1:0]            material_write_data,
+    output wire                              light_write,
+    output wire [$clog2(max_light_count)-1:0] light_address,
+    output wire [light_bytes*8-1:0]          light_write_data
 );
 
     localparam [1:0] SELECT_NODE     = 2'd0;   // same encoding in uart_parser
     localparam [1:0] SELECT_TRIANGLE = 2'd1;
     localparam [1:0] SELECT_MATERIAL = 2'd2;
+    localparam [1:0] SELECT_LIGHT    = 2'd3;
 
     // A loader write wins; otherwise the tracer reads
     assign node_write          = loader_write && loader_select == SELECT_NODE;
@@ -69,5 +76,9 @@ module memory_arbiter #(
     assign material_write      = loader_write && loader_select == SELECT_MATERIAL;
     assign material_address    = material_write ? loader_address[$clog2(max_mat_count)-1:0] : tracer_material_address;
     assign material_write_data = loader_data[mat_bytes*8-1:0];
+
+    assign light_write         = loader_write && loader_select == SELECT_LIGHT;
+    assign light_address       = light_write ? loader_address[$clog2(max_light_count)-1:0] : tracer_light_address;
+    assign light_write_data    = loader_data[light_bytes*8-1:0];
 
 endmodule

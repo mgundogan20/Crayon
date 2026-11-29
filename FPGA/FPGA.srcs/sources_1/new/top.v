@@ -25,6 +25,8 @@ module top #(
     parameter integer max_tri_count  = (2**11)-1,
     parameter integer node_bytes     = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer max_tree_depth = 12,
+    parameter integer light_bytes     = 2,                                   // u16 triangle index of an emissive triangle (FakePGA.light_triangles)
+    parameter integer max_light_count = 64,                                  // light list capacity
     parameter integer float_bytes      = 4,                                  // IEEE-754 single
     parameter integer vector_bytes     = 3*4,                                // float3 x, y, z (x in the low bytes)
     parameter integer resolution_bytes = 2,                                  // u16 pixel count / pixel coordinate
@@ -36,6 +38,7 @@ module top #(
     parameter integer mat_address_bytes  = 1,
     parameter integer tri_address_bytes  = 2,
     parameter integer node_address_bytes = 2,
+    parameter integer light_address_bytes = 2,          // u16 light count / light address (not above the widest address below)
     parameter integer loader_data_bytes    = (tri_bytes > node_bytes) ? ((tri_bytes > mat_bytes) ? tri_bytes : mat_bytes) : ((node_bytes > mat_bytes) ? node_bytes : mat_bytes),    // widest scene record
     parameter integer loader_address_bytes = (tri_address_bytes > node_address_bytes) ? ((tri_address_bytes > mat_address_bytes) ? tri_address_bytes : mat_address_bytes) : ((node_address_bytes > mat_address_bytes) ? node_address_bytes : mat_address_bytes) // widest record address
 )(
@@ -82,6 +85,8 @@ module top #(
     wire [loader_address_bytes*8-1:0] memory_address;
     wire [loader_data_bytes*8-1:0]    memory_data;
     wire [camera_bytes*8-1:0]       camera_record;
+    wire [node_address_bytes*8-1:0]  scene_node_count;
+    wire [light_address_bytes*8-1:0] scene_light_count;
     wire                            camera_write;
 
     uart_parser #(
@@ -92,6 +97,8 @@ module top #(
         .mat_address_bytes(mat_address_bytes),
         .tri_address_bytes(tri_address_bytes),
         .node_address_bytes(node_address_bytes),
+        .light_bytes(light_bytes),
+        .light_address_bytes(light_address_bytes),
         .loader_data_bytes(loader_data_bytes),
         .loader_address_bytes(loader_address_bytes)
     ) uart_parser (
@@ -104,6 +111,8 @@ module top #(
         .memory_address(memory_address),
         .memory_data(memory_data),
         .load_done(load_done),
+        .scene_node_count(scene_node_count),
+        .scene_light_count(scene_light_count),
         .camera_record(camera_record),
         .camera_write(camera_write)
     );
@@ -114,6 +123,7 @@ module top #(
     wire [max_tree_depth-1:0]        tracer_node_address;
     wire [$clog2(max_tri_count)-1:0] tracer_triangle_address;
     wire [$clog2(max_mat_count)-1:0] tracer_material_address;
+    wire [$clog2(max_light_count)-1:0] tracer_light_address;
 
     wire                             node_write;
     wire [max_tree_depth-1:0]        node_address;
@@ -127,6 +137,10 @@ module top #(
     wire [$clog2(max_mat_count)-1:0] material_address;
     wire [mat_bytes*8-1:0]           material_write_data;
     wire [mat_bytes*8-1:0]           material_data;
+    wire                               light_write;
+    wire [$clog2(max_light_count)-1:0] light_address;
+    wire [light_bytes*8-1:0]           light_write_data;
+    wire [light_bytes*8-1:0]           light_data;
 
     memory_arbiter #(
         .mat_bytes(mat_bytes),
@@ -135,6 +149,8 @@ module top #(
         .max_tri_count(max_tri_count),
         .node_bytes(node_bytes),
         .max_tree_depth(max_tree_depth),
+        .light_bytes(light_bytes),
+        .max_light_count(max_light_count),
         .loader_data_bytes(loader_data_bytes),
         .loader_address_bytes(loader_address_bytes)
     ) memory_arbiter (
@@ -145,6 +161,7 @@ module top #(
         .tracer_node_address(tracer_node_address),
         .tracer_triangle_address(tracer_triangle_address),
         .tracer_material_address(tracer_material_address),
+        .tracer_light_address(tracer_light_address),
         .node_write(node_write),
         .node_address(node_address),
         .node_write_data(node_write_data),
@@ -153,7 +170,10 @@ module top #(
         .triangle_write_data(triangle_write_data),
         .material_write(material_write),
         .material_address(material_address),
-        .material_write_data(material_write_data)
+        .material_write_data(material_write_data),
+        .light_write(light_write),
+        .light_address(light_address),
+        .light_write_data(light_write_data)
     );
 
     scene_memory #(
@@ -162,7 +182,9 @@ module top #(
         .tri_bytes(tri_bytes),
         .max_tri_count(max_tri_count),
         .node_bytes(node_bytes),
-        .max_tree_depth(max_tree_depth)
+        .max_tree_depth(max_tree_depth),
+        .light_bytes(light_bytes),
+        .max_light_count(max_light_count)
     ) scene_memory (
         .clk(clk),
         .node_write(node_write),
@@ -176,7 +198,11 @@ module top #(
         .material_write(material_write),
         .material_address(material_address),
         .material_write_data(material_write_data),
-        .material_data(material_data)
+        .material_data(material_data),
+        .light_write(light_write),
+        .light_address(light_address),
+        .light_write_data(light_write_data),
+        .light_data(light_data)
     );
 
     // ------------------------------------------------------------------
@@ -218,6 +244,10 @@ module top #(
     // ------------------------------------------------------------------
     // Rendering
     // ------------------------------------------------------------------
+    // The root is the last node (BVH.cs adds it last)
+    wire [node_address_bytes*8-1:0] last_node = scene_node_count - 1'b1;
+    wire [max_tree_depth-1:0]       root_node = last_node[max_tree_depth-1:0];
+
     wire [pixel_bytes*8-1:0] pixel_data;
     wire                     pixel_valid;
     wire                     pixel_ready;
@@ -229,6 +259,9 @@ module top #(
         .max_tri_count(max_tri_count),
         .node_bytes(node_bytes),
         .max_tree_depth(max_tree_depth),
+        .light_bytes(light_bytes),
+        .max_light_count(max_light_count),
+        .light_address_bytes(light_address_bytes),
         .float_bytes(float_bytes),
         .vector_bytes(vector_bytes),
         .resolution_bytes(resolution_bytes),
@@ -246,12 +279,16 @@ module top #(
         .camera_right(camera_right),
         .camera_up(camera_up),
         .angle_step(angle_step),
+        .root_node(root_node),
+        .light_count(scene_light_count),
         .node_address(tracer_node_address),
         .node_data(node_data),
         .triangle_address(tracer_triangle_address),
         .triangle_data(triangle_data),
         .material_address(tracer_material_address),
         .material_data(material_data),
+        .light_address(tracer_light_address),
+        .light_data(light_data),
         .pixel_data(pixel_data),
         .pixel_valid(pixel_valid),
         .pixel_ready(pixel_ready),

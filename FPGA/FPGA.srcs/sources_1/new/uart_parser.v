@@ -27,6 +27,8 @@ module uart_parser #(
     parameter integer tri_address_bytes  = 2,
     parameter integer node_bytes     = 4+4+(3*4)+(3*4),                      // int left, right (-1 = leaf, left = triangle index), float3 min, max
     parameter integer node_address_bytes  = 2,
+    parameter integer light_bytes         = 2,                                // u16 triangle index of an emissive triangle
+    parameter integer light_address_bytes = 2,                                // u16 light count
     parameter integer camera_bytes   = 2+2+4+(4*3*4)+4,                      // u16 x_resolution, y_resolution, u32 seed, float3 origin, forward, right, up, float angle_step
     parameter integer loader_data_bytes    = (tri_bytes > node_bytes) ? ((tri_bytes > mat_bytes) ? tri_bytes : mat_bytes) : ((node_bytes > mat_bytes) ? node_bytes : mat_bytes),    // widest scene record
     parameter integer loader_address_bytes = (tri_address_bytes > node_address_bytes) ? ((tri_address_bytes > mat_address_bytes) ? tri_address_bytes : mat_address_bytes) : ((node_address_bytes > mat_address_bytes) ? node_address_bytes : mat_address_bytes) // widest record address
@@ -36,10 +38,12 @@ module uart_parser #(
     input  wire                            rx_valid,
     input  wire [7:0]                      rx_data,
     output reg                             memory_write,       // one-clock pulse per received scene record
-    output reg  [1:0]                      memory_select,      // 0 = node, 1 = triangle, 2 = material
+    output reg  [1:0]                      memory_select,      // 0 = node, 1 = triangle, 2 = material, 3 = light
     output reg  [loader_address_bytes*8-1:0] memory_address,
     output reg  [loader_data_bytes*8-1:0]  memory_data,        // record in the low bytes
     output reg                             load_done,
+    output wire [node_address_bytes*8-1:0] scene_node_count,   // of the last load; the root is node count - 1
+    output wire [light_address_bytes*8-1:0] scene_light_count, // of the last load; 0 = no shadow rays
     output reg  [camera_bytes*8-1:0]       camera_record,
     output reg                             camera_write        // one-clock pulse when camera_record is complete
 );
@@ -60,6 +64,7 @@ module uart_parser #(
     localparam [1:0] SELECT_NODE     = 2'd0;   // same encoding in memory_arbiter
     localparam [1:0] SELECT_TRIANGLE = 2'd1;
     localparam [1:0] SELECT_MATERIAL = 2'd2;
+    localparam [1:0] SELECT_LIGHT    = 2'd3;
 
     localparam IDLE       = 4'd0;
     localparam START      = 4'd1;
@@ -70,6 +75,8 @@ module uart_parser #(
     localparam TRI        = 4'd6;
     localparam MAT        = 4'd7;
     localparam CAMERA     = 4'd8;  // receive the camera record of a render command
+    localparam COUNT_LIGHT = 4'd9;
+    localparam LIGHT      = 4'd10;
 
     reg [3:0] state;
 
@@ -80,6 +87,10 @@ module uart_parser #(
     reg [node_address_bytes*8-1:0] node_count;
     reg [tri_address_bytes*8-1:0]  tri_count;
     reg [mat_address_bytes*8-1:0]  mat_count;
+    reg [light_address_bytes*8-1:0] light_count;
+
+    assign scene_node_count  = node_count;
+    assign scene_light_count = light_count;
 
     // ------------------------------------------------------------------
     // Parser
@@ -93,6 +104,7 @@ module uart_parser #(
             node_count         <= 0;
             tri_count          <= 0;
             mat_count          <= 0;
+            light_count        <= 0;
             memory_write       <= 1'b0;
             memory_select      <= SELECT_NODE;
             memory_address     <= 0;
@@ -154,6 +166,17 @@ module uart_parser #(
                         mat_count[8*byte_index +: 8] <= rx_data;
                         if (byte_index == mat_address_bytes-1) begin
                             byte_index <= 0;
+                            state      <= COUNT_LIGHT;
+                        end else
+                            byte_index <= byte_index + 1'b1;
+                    end
+                end
+
+                COUNT_LIGHT: begin
+                    if (rx_valid) begin
+                        light_count[8*byte_index +: 8] <= rx_data;
+                        if (byte_index == light_address_bytes-1) begin
+                            byte_index <= 0;
                             state      <= BVH;
                         end else
                             byte_index <= byte_index + 1'b1;
@@ -213,6 +236,30 @@ module uart_parser #(
                             memory_write       <= 1'b1;
                             byte_index         <= 0;
                             if (rec_index == mat_count - 1) begin
+                                rec_index <= 0;
+                                if (light_count == 0) begin
+                                    load_done <= 1'b1;
+                                    state     <= IDLE;
+                                end else
+                                    state     <= LIGHT;
+                            end else
+                                rec_index <= rec_index + 1'b1;
+                        end else begin
+                            data_buffer[8*byte_index +: 8] <= rx_data;
+                            byte_index <= byte_index + 1'b1;
+                        end
+                    end
+                end
+
+                LIGHT: begin
+                    if (rx_valid) begin
+                        if (byte_index == light_bytes-1) begin
+                            memory_data        <= {rx_data, data_buffer[8*(light_bytes-1)-1:0]};
+                            memory_address     <= rec_index;
+                            memory_select      <= SELECT_LIGHT;
+                            memory_write       <= 1'b1;
+                            byte_index         <= 0;
+                            if (rec_index == light_count - 1) begin
                                 rec_index <= 0;
                                 load_done <= 1'b1;
                                 state     <= IDLE;
