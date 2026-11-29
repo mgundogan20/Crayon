@@ -363,6 +363,7 @@ public class RTTraversalDemo : MonoBehaviour
     void Update()
     {
         if (scene == null || rtCam == null) return;
+        if (captureUnityPending) { captureUnityPending = false; CaptureUnityRender(); }
         PollFpga();
         // FPGA renders take seconds to minutes, so in FPGA modes only R or a setting change restarts
         if (settings.autoRender && settings.renderer == RendererKind.FakePGA && rtCam.transform.hasChanged)
@@ -637,6 +638,34 @@ public class RTTraversalDemo : MonoBehaviour
         Debug.Log("MSE reference captured: " + comparison.ReferenceLabel);
     }
 
+    // Demo plan: compare the ray-traced image with Unity's own built-in shaders. Renders the RTcam
+    // view with Unity's rasterizer (Unity lights, built-in materials) at the ray tracer's resolution
+    // and captures it as the target, so 6 shows it and H shows the difference.
+    bool captureUnityPending;
+
+    [ContextMenu("Capture Unity Render As Target")]
+    public void CaptureUnityRender()
+    {
+        if (mainView == null || rtCam == null) return;
+        Camera c = rtCam.GetComponent<Camera>();
+        if (c == null) return;
+        int w = mainView.width, h = mainView.height;
+        RenderTexture rt = RenderTexture.GetTemporary(w, h, 24);
+        RenderTexture prevTarget = c.targetTexture, prevActive = RenderTexture.active;
+        c.targetTexture = rt;
+        c.Render();
+        RenderTexture.active = rt;
+        Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+        tex.Apply();
+        c.targetTexture = prevTarget;
+        RenderTexture.active = prevActive;
+        RenderTexture.ReleaseTemporary(rt);
+        comparison.Capture(tex, "Unity built-in render (rasterized)");   // Capture copies the pixels
+        Destroy(tex);
+        Debug.Log("Unity render captured as target: press 6 to show it, H for the error heatmap");
+    }
+
     [ContextMenu("Clear MSE Reference")]
     public void ClearReference() => comparison.Clear();
 
@@ -719,6 +748,7 @@ public class RTTraversalDemo : MonoBehaviour
             if (e.keyCode == KeyCode.Tab) showComparison = !showComparison;
             else if (e.keyCode == KeyCode.R) { sceneDirty = true; dirty = true; }
             else if (e.keyCode == KeyCode.C) CaptureReference();
+            else if (e.keyCode == KeyCode.U) captureUnityPending = true;   // rendered in Update, not OnGUI
             else if (e.keyCode == KeyCode.X) ClearReference();
             else if (e.keyCode == KeyCode.H) settings.showErrorHeatmap = !settings.showErrorHeatmap;
             else if (e.keyCode == KeyCode.Alpha6) settings.showTarget = !settings.showTarget;

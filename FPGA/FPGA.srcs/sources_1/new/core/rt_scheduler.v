@@ -178,6 +178,11 @@ module rt_scheduler #(
     reg [15:0]   fr_pix1;
     reg [FBAW-1:0] wr_pix2;
     reg signed [31:0] wr_ax2, wr_ay2, wr_az2;
+    // Quantized pixel, as separate wires: calling to_byte inside the nonblocking assignment is
+    // mis-simulated by Verilator at -O2 (the frame buffer received zeros); synthesis is the same
+    wire [7:0] wr_bx2 = to_byte(wr_ax2);
+    wire [7:0] wr_by2 = to_byte(wr_ay2);
+    wire [7:0] wr_bz2 = to_byte(wr_az2);
 
     integer i;
     always @(posedge clk) begin
@@ -309,7 +314,7 @@ module rt_scheduler #(
             if (wr_go2) begin
                 fb_we   <= 1'b1;
                 fb_addr <= wr_pix2;
-                fb_data <= {to_byte(wr_az2), to_byte(wr_ay2), to_byte(wr_ax2)};
+                fb_data <= {wr_bz2, wr_by2, wr_bx2};
             end
 
             // Shading result

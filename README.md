@@ -48,6 +48,7 @@ Commands below run from the repository root, in PowerShell unless noted.
    | 1–5 | Path traced, material color, shading normal, depth, traversal cost |
    | 7 | Noise experiment: renders a converged target, then plots error vs samples |
    | C | Capture the current image as the target |
+   | U | Capture Unity's own render of the view (built-in shaders) as the target, for before/after comparison |
    | 6 | Show the target image (press again to return) |
    | H | Error heatmap |
    | X | Clear the target |

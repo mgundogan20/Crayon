@@ -136,3 +136,6 @@ __pycache__/
 /FpgaExport/
 /RTDemoComparison.png
 /FPGA/output/
+
+# The FPGA reference tools are plain .NET projects (not Unity-generated), so keep them
+!FPGA/testcases/*/*.csproj

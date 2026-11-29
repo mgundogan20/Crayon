@@ -7,6 +7,9 @@ module closest_hit_tb;
 
     reg [31:0] expected_updated;
     reg signed [31:0] expected_best_t, expected_best_u, expected_best_v, expected_best_triangle;
+    // $fscanf writes into these, then they are copied to the DUT inputs: some Verilator
+    // versions do not re-evaluate combinational logic on variables written by $fscanf.
+    reg [31:0] in_hit, in_t, in_u, in_v, in_tri, in_bt, in_bu, in_bv, in_btri;
     reg [8191:0] vector_path;
     integer vector_file;
     integer scan_count;
@@ -39,11 +42,14 @@ module closest_hit_tb;
             scan_count = $fscanf(
                 vector_file,
                 "%h %h %h %h %h %h %h %h %h %h %h %h %h %h",
-                candidate_hit, candidate_t, candidate_u, candidate_v, candidate_triangle,
-                best_t_in, best_u_in, best_v_in, best_triangle_in, expected_updated,
+                in_hit, in_t, in_u, in_v, in_tri,
+                in_bt, in_bu, in_bv, in_btri, expected_updated,
                 expected_best_t, expected_best_u, expected_best_v, expected_best_triangle
             );
             if (scan_count == 14) begin
+                candidate_hit = in_hit[0];
+                candidate_t = in_t; candidate_u = in_u; candidate_v = in_v; candidate_triangle = in_tri;
+                best_t_in = in_bt; best_u_in = in_bu; best_v_in = in_bv; best_triangle_in = in_btri;
                 #1;
                 case_count = case_count + 1;
                 if (updated !== expected_updated[0] ||
