@@ -3,8 +3,9 @@
     python3 FPGA/tools/microcode_assembler.py [--list]
 
 assembles every FPGA/microcode/*.asm into FPGA/FPGA.srcs/sources_1/new/
-<program>_program.mem (one instruction per line, hex) and <program>_constants.mem
-(one float3 per line, hex, z|y|x), and writes microcode_isa.vh next to them.
+<program>_program.mem (one instruction per line, hex), <program>_constants.mem
+(one float3 per line, hex, z|y|x) and <program>_entries.vh (a localparam per
+.entry), and writes microcode_isa.vh next to them.
 --list prints a listing of every program.
 
 Syntax (one instruction per line, ';' starts a comment):
@@ -12,8 +13,10 @@ Syntax (one instruction per line, ';' starts a comment):
     .record triangle         record kind whose field names @name refers to
     .alias P r3              register name
     .queue hit 0             EXIT target name
+    .entry setup             entry point at the next instruction (the engine's start port
+                             takes its address; the first instruction is always an entry)
     label:
-    MNEMONIC[.and|.or] operands, separated by commas
+    MNEMONIC[.and|.or] operands, separated by commas (PUSH.reset: empty the stack, then push)
 
 Operands:
     r0..r15 or an alias      register; as a source with .x/.y/.z (broadcast) or
@@ -127,6 +130,7 @@ class Program(object):
         self.aliases = {}
         self.queues = {}
         self.labels = {}
+        self.entries = {}
         self.instructions = []
         self.constants = []          # list of (x, y, z) words
         self.words = []
@@ -227,6 +231,16 @@ def parse_destination(program, text, line):
             raise AssemblyError("line %d: bad lane mask .%s" % (line, suffix))
         mask = sum(1 << LANE_LETTERS.index(letter) for letter in suffix)
     return Destination(parse_register_name(program, name, line), mask)
+
+
+def parse_slot_field(text, line):
+    """A slot field name, or field<N> for tests."""
+    match = re.match(r"^field(\d+)$", text)
+    if match:
+        return int(match.group(1))
+    if text not in isa.SLOT_FIELDS:
+        raise AssemblyError("line %d: unknown slot field %s" % (line, text))
+    return isa.SLOT_FIELDS[text]
 
 
 def parse_flag(text, line):
@@ -346,19 +360,16 @@ def parse_instruction(program, mnemonic, flag_mode, operands, line):
                            immediate=isa.RECORD_KINDS[operands[0]])
     if mnemonic == "SLOAD":
         expect_count(mnemonic, operands, 2, line)
-        if operands[1] not in isa.SLOT_FIELDS:
-            raise AssemblyError("line %d: unknown slot field %s" % (line, operands[1]))
         return Instruction(mnemonic, line, parse_destination(program, operands[0], line),
-                           immediate=isa.SLOT_FIELDS[operands[1]])
+                           immediate=parse_slot_field(operands[1], line))
     if mnemonic == "SSTORE":
         expect_count(mnemonic, operands, 2, line)
-        if operands[0] not in isa.SLOT_FIELDS:
-            raise AssemblyError("line %d: unknown slot field %s" % (line, operands[0]))
         return Instruction(mnemonic, line, source_a=parse_source(program, operands[1], line),
-                           immediate=isa.SLOT_FIELDS[operands[0]])
+                           immediate=parse_slot_field(operands[0], line))
     if mnemonic == "PUSH":
         expect_count(mnemonic, operands, 1, line)
-        return Instruction(mnemonic, line, source_a=parse_source(program, operands[0], line))
+        return Instruction(mnemonic, line, source_a=parse_source(program, operands[0], line),
+                           immediate=1 if flag_mode == "reset" else 0)
     if mnemonic == "POP":
         expect_count(mnemonic, operands, 2, line)
         return Instruction(mnemonic, line, parse_destination(program, operands[0], line),
@@ -395,6 +406,8 @@ def assemble(text, default_name="program"):
                 program.aliases[parts[1]] = program.aliases.get(parts[2], parts[2])
             elif directive == ".queue" and len(parts) == 3:
                 program.queues[parts[1]] = int(parts[2], 0)
+            elif directive == ".entry" and len(parts) == 2:
+                program.entries[parts[1]] = len(program.instructions)
             else:
                 raise AssemblyError("line %d: bad directive: %s" % (line_number, line))
             continue
@@ -410,7 +423,9 @@ def assemble(text, default_name="program"):
         mnemonic_text, _, operand_text = line.partition(" ")
         mnemonic, _, flag_mode = mnemonic_text.upper().partition(".")
         flag_mode = flag_mode.lower() or "set"
-        if flag_mode not in isa.FLAG_MODES:
+        if mnemonic == "PUSH" and flag_mode == "reset":
+            pass   # PUSH.reset: handled in parse_instruction
+        elif flag_mode not in isa.FLAG_MODES:
             raise AssemblyError("line %d: bad flag mode .%s" % (line_number, flag_mode))
         operands = split_operands(operand_text)
         expanded = expand_macro(program, mnemonic, operands, line_number)
@@ -499,6 +514,8 @@ def listing(program):
             operands = []
         mode = field(word, isa.FLAG_MODE_OFFSET, isa.FLAG_MODE_BITS)
         mode_text = {1: ".and", 2: ".or"}.get(mode, "") if opcode in ("FLT", "FLE", "IEQ", "VZERO", "POP") else ""
+        if opcode == "PUSH" and immediate & 1:
+            mode_text = ".reset"
         lines.append("  %3d  %0*X  %-10s %s    ; line %d" % (address, (isa.INSTRUCTION_BITS + 3) // 4, word,
                                                           opcode + mode_text, ", ".join(operands), instruction.line))
     return "\n".join(lines)
@@ -514,6 +531,11 @@ def write_program(program, directory=output_directory):
     with open(os.path.join(directory, program.name + "_constants.mem"), "w") as constant_file:
         for x, y, z in program.constants:
             constant_file.write("%08X%08X%08X\n" % (z, y, x))
+    with open(os.path.join(directory, program.name + "_entries.vh"), "w") as entries_file:
+        entries_file.write("// GENERATED by FPGA/tools/microcode_assembler.py from %s.asm. Do not edit.\n" % program.name)
+        entries_file.write("localparam integer %s_PROGRAM_LENGTH = %d;\n" % (program.name.upper(), len(program.words)))
+        for name, address in sorted(program.entries.items(), key=lambda item: item[1]):
+            entries_file.write("localparam integer %s_ENTRY_%s = %d;\n" % (program.name.upper(), name.upper(), address))
 
 
 def write_header(directory=output_directory):

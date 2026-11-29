@@ -48,7 +48,7 @@ def run_text(text, environment=None, registers=None):
     program = assembler.assemble(".queue done 0\n" + text + "\n EXIT done\n")
     context = interpreter.Context()
     for index, lanes in (registers or {}).items():
-        context.registers[index] = list(lanes)
+        context.set_register(index, lanes)
     context, _ = interpreter.run(program.words, program.constants, environment or interpreter.Environment(), context)
     return context
 
@@ -95,12 +95,16 @@ def test_instructions():
     check("integer equal", context.flags[0])
 
     environment = interpreter.Environment(random_values=[0x12345678])
-    context = run_text("MOV r0, #(5, 1.5, 0)\nPUSH r0\nPOP r1, f0\nPOP.or r2, f1\nRAND r3.z\nVZERO f2, r2",
-                       environment)
+    context = run_text("MOV r0, #(5, 1.5, 0)\nMOV r2, #0\nPUSH r0\nPOP r1, f0\nFLT f1, #1, #0\nPOP.or r2, f1\n"
+                       "RAND r3.z\nVZERO f2, r2", environment)
     check("push/pop", context.registers[1][:2] == [word(5), word(1.5)] and not context.flags[0])
     check("pop empty sets flag", context.flags[1] and context.registers[2] == [0, 0, 0])
     check("random", context.registers[3] == [0, 0, 0x12345678])
     check("vector is zero", context.flags[2])
+
+    context = run_text("MOV r0, #(7, 2, 0)\nPUSH r0\nPUSH r0\nPUSH.reset r0.yxz\nPOP r1, f0\nPOP r2, f1")
+    check("push reset empties the stack", context.registers[1][:2] == [word(2), word(7)]
+          and not context.flags[0] and context.flags[1])
 
     context = run_text("MOV r1, #0\nloop: ADD r1, r1, #1\nFLT f0, r1.x, #3\nBR f0, loop\nSEL r2, f0, #10, #20")
     check("branch loop", value(context.registers[1][0]) == 3)
@@ -108,6 +112,16 @@ def test_instructions():
 
     program = assembler.assemble(".queue done 0\nMOV r1.xz, -@word2.yzx\nEXIT done")
     check("listing", "MOV" in assembler.listing(program))
+
+    # Reads of anything not written since the start are errors
+    for label, text in (("unwritten register", "MOV r1, r0"), ("unwritten lane", "MOV r0.x, #1\nMOV r1, r0"),
+                        ("unwritten flag", "BR f3, end\nend: NOP"), ("record before LOAD", "MOV r1, @word0")):
+        try:
+            run_text(text)
+            check("%s is an error" % label, False)
+        except interpreter.InterpreterError:
+            check("%s is an error" % label, True)
+    check("masked lanes only", run_text("MOV r0.x, #1\nMOV r1.x, r0") is not None)
 
 
 # ---- triangle.asm -----------------------------------------------------------
