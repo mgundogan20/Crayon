@@ -21,7 +21,8 @@ for {set i 0} {$i < $argc} {incr i} {
     }
 }
 
-if {![llength [info commands synth_design]]} {
+# Accept auto-loaded commands too: `info commands` alone misses them until first use
+if {![llength [info commands synth_design]] && ![info exists auto_index(synth_design)]} {
     error "Run this script with Vivado: vivado -mode batch -source FPGA/vivadoSynth.tcl"
 }
 

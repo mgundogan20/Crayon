@@ -32,7 +32,8 @@ for {set i 0} {$i < $argc} {incr i} {
     }
 }
 
-if {![llength [info commands open_hw_manager]]} {
+# Hardware Manager commands are auto-loaded on first use, so `info commands` alone misses them
+if {![llength [info commands open_hw_manager]] && ![info exists auto_index(open_hw_manager)]} {
     error "Run this script with Vivado Hardware Manager: vivado -mode batch -source FPGA/vivadoBitstream.tcl"
 }
 
