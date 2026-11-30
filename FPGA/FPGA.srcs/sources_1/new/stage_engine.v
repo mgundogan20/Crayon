@@ -8,22 +8,29 @@
 //   select (clock S)   pick a ready context round-robin. Ready: its prefetched
 //                      instruction's register sources, destination and flag are
 //                      not busy, its write-back clock is free in the reservation
-//                      table, and the interface it needs is ready. All
-//                      bookkeeping (busy bits, reservation, PC, branch) happens here.
-//   issue  (clock S+1) read the operands and send the operation to its unit:
-//                      the tagged Floating-Point IPs, the one-clock ALU, a compare
-//                      (flag written at the end of S+1) or an interface port.
-//   fetch              a context whose instruction was taken fetches its next one;
-//                      one fetch per clock, so a context issues at most every
-//                      other clock and the other contexts fill the gaps.
-// A register result is written in clock S+1+latency (ALU 1, IPs per
+//                      table, and the interface it needs is ready (busy/state
+//                      checks registered one clock ahead, reservation and interface
+//                      checked live). All bookkeeping (busy bits, reservation, PC,
+//                      branch) happens here.
+//   read   (clock S+1) read the operands (register file, record buffer, constants,
+//                      uniforms; swizzle, negate) into the operand registers.
+//   issue  (clock S+2) send the operation to its unit: the tagged Floating-Point
+//                      IPs, the one-clock ALU, a compare (flag written at the end
+//                      of S+2) or an interface port. The operand registers keep the
+//                      LUTRAM read and the ALU/compare logic in separate clocks.
+//   fetch              a context whose instruction was taken fetches its next one
+//                      (decoding its reservation mask, interface port and write
+//                      flags); one fetch per clock. With the registered part of the
+//                      readiness (see select below) a context issues at most every
+//                      third clock, and the other contexts fill the gaps.
+// A register result is written in clock S+2+latency (ALU 1, IPs per
 // float_latencies.vh, interfaces per their parameter). The reservation table
 // lets only one result use the single register-file write port per clock. IP
 // results find their register through the tag {mask, register, context} that
 // travels on tuser; interface results through a delay line of the same length.
 //
 // Interface ports (all but start): `*_ready` high in clock S means a request in
-// clock S+1 is accepted; results come back exactly `*_latency` clocks after the
+// clock S+2 is accepted (a request selected in S-1 may still arrive in S+1); results come back exactly `*_latency` clocks after the
 // request. start is a plain valid/ready handshake. Only one LOAD is in flight per
 // engine; its record arrives after load_latency and is copied into the
 // context's record buffer one row (3 words) per clock, while other contexts run.
@@ -46,7 +53,7 @@ module stage_engine #(
     parameter integer slot_read_latency = 1,
     parameter integer stack_latency     = 1,
     parameter integer random_latency    = 1,
-    parameter integer uniform_count     = 16                      // words on uniforms (microcode_isa UNIFORM_COUNT)
+    parameter integer uniform_count     = 32                      // words on uniforms (microcode_isa UNIFORM_COUNT)
 )(
     input  wire                                  clk,
     input  wire                                  rst,
@@ -64,7 +71,7 @@ module stage_engine #(
 
     output wire                                  load_valid,
     input  wire                                  load_ready,
-    output wire [1:0]                            load_kind,       // RECORD_* in microcode_isa.vh
+    output wire [2:0]                            load_kind,       // RECORD_* in microcode_isa.vh (RECORD_KIND_BITS)
     output wire [float_bytes*8-1:0]              load_index,
     input  wire [record_bytes*8-1:0]             load_record,     // load_latency clocks after the request
 
@@ -123,7 +130,7 @@ module stage_engine #(
         ? ((slot_read_latency > stack_latency) ? slot_read_latency : stack_latency) : random_latency;
     localparam integer LATENCY_MAXIMUM =
         (IP_LATENCY_MAXIMUM > INTERFACE_LATENCY_MAXIMUM) ? IP_LATENCY_MAXIMUM : INTERFACE_LATENCY_MAXIMUM;
-    localparam integer RESERVATION_LENGTH = LATENCY_MAXIMUM + 2;
+    localparam integer RESERVATION_LENGTH = LATENCY_MAXIMUM + 3;
 
     localparam [1:0] CONTEXT_FREE    = 2'd0;
     localparam [1:0] CONTEXT_RUNNING = 2'd1;
@@ -175,7 +182,7 @@ module stage_engine #(
         case (opcode)
             OPCODE_ADD, OPCODE_SUB, OPCODE_MUL, OPCODE_DIV, OPCODE_SQRT, OPCODE_ITOF, OPCODE_MOV,
             OPCODE_MIN, OPCODE_MAX, OPCODE_SEL, OPCODE_IADD, OPCODE_IMULHI, OPCODE_SLOAD, OPCODE_POP,
-            OPCODE_RAND: writes_register = 1'b1;
+            OPCODE_RAND, OPCODE_IAND, OPCODE_IOR: writes_register = 1'b1;
             default:     writes_register = 1'b0;
         endcase
     endfunction
@@ -183,14 +190,15 @@ module stage_engine #(
         case (opcode)
             OPCODE_ADD, OPCODE_SUB, OPCODE_MUL, OPCODE_DIV, OPCODE_SQRT, OPCODE_ITOF, OPCODE_MOV,
             OPCODE_MIN, OPCODE_MAX, OPCODE_SEL, OPCODE_IADD, OPCODE_IMULHI, OPCODE_FLT, OPCODE_FLE,
-            OPCODE_IEQ, OPCODE_VZERO, OPCODE_LOAD, OPCODE_SSTORE, OPCODE_PUSH: reads_source_a = 1'b1;
+            OPCODE_IEQ, OPCODE_VZERO, OPCODE_LOAD, OPCODE_SSTORE, OPCODE_PUSH, OPCODE_IAND,
+            OPCODE_IOR: reads_source_a = 1'b1;
             default: reads_source_a = 1'b0;
         endcase
     endfunction
     function reads_source_b(input [OPCODE_BITS-1:0] opcode);
         case (opcode)
             OPCODE_ADD, OPCODE_SUB, OPCODE_MUL, OPCODE_DIV, OPCODE_MIN, OPCODE_MAX, OPCODE_SEL,
-            OPCODE_IMULHI, OPCODE_FLT, OPCODE_FLE, OPCODE_IEQ: reads_source_b = 1'b1;
+            OPCODE_IMULHI, OPCODE_FLT, OPCODE_FLE, OPCODE_IEQ, OPCODE_IAND, OPCODE_IOR: reads_source_b = 1'b1;
             default: reads_source_b = 1'b0;
         endcase
     endfunction
@@ -209,7 +217,8 @@ module stage_engine #(
     endfunction
     function is_alu_write(input [OPCODE_BITS-1:0] opcode);
         case (opcode)
-            OPCODE_MOV, OPCODE_MIN, OPCODE_MAX, OPCODE_SEL, OPCODE_IADD, OPCODE_IMULHI: is_alu_write = 1'b1;
+            OPCODE_MOV, OPCODE_MIN, OPCODE_MAX, OPCODE_SEL, OPCODE_IADD, OPCODE_IMULHI, OPCODE_IAND,
+            OPCODE_IOR: is_alu_write = 1'b1;
             default: is_alu_write = 1'b0;
         endcase
     endfunction
@@ -248,6 +257,11 @@ module stage_engine #(
     reg [REGISTER_COUNT-1:0]   register_busy     [0:context_count-1];
     reg [FLAG_COUNT-1:0]       flag_busy         [0:context_count-1];
     reg [SLOT_BITS-1:0]        context_slot      [0:context_count-1];
+    // Decoded at fetch, so select only does a few AND/OR reductions
+    reg [RESERVATION_LENGTH-1:0] next_reservation_mask [0:context_count-1]; // bit 2 + latency if it writes a register
+    reg [6:0]                  next_port         [0:context_count-1];      // one-hot interface the instruction needs
+    reg [context_count-1:0]    next_writes_register, next_writes_flag;
+    reg [PC_BITS-1:0]          next_sequential_pc [0:context_count-1];     // program_counter + 1
 
     reg [RESERVATION_LENGTH-1:0] reservation;   // bit k: the write port is taken k clocks from now
     reg [CONTEXT_BITS-1:0]       round_robin;
@@ -256,6 +270,38 @@ module stage_engine #(
     reg [CONTEXT_BITS-1:0] load_context;
 
     // ---- select ---------------------------------------------------------------
+    // Readiness has two parts.
+    //   Registered (computed in S-1, used in S): running, instruction present, register
+    //   sources/destination and flag not busy, EXIT with nothing in flight. Between S-1
+    //   and S these can only get better (write-backs clear busy bits, a fetch or LOAD
+    //   completes), except for the context selected in S-1, which is masked out.
+    //   Live (in S): the write-back clock in the reservation table and the interface
+    //   ready, from masks decoded at fetch.
+    // A context therefore issues at most every third clock (select, fetch, re-qualify).
+    localparam integer PORT_LOAD = 0, PORT_SLOT_READ = 1, PORT_SLOT_WRITE = 2, PORT_STACK_PUSH = 3,
+                       PORT_STACK_POP = 4, PORT_RANDOM = 5, PORT_EXIT = 6;
+    function [6:0] port_of(input [OPCODE_BITS-1:0] opcode);
+        case (opcode)
+            OPCODE_LOAD:   port_of = 7'b1 << PORT_LOAD;
+            OPCODE_SLOAD:  port_of = 7'b1 << PORT_SLOT_READ;
+            OPCODE_SSTORE: port_of = 7'b1 << PORT_SLOT_WRITE;
+            OPCODE_PUSH:   port_of = 7'b1 << PORT_STACK_PUSH;
+            OPCODE_POP:    port_of = 7'b1 << PORT_STACK_POP;
+            OPCODE_RAND:   port_of = 7'b1 << PORT_RANDOM;
+            OPCODE_EXIT:   port_of = 7'b1 << PORT_EXIT;
+            default:       port_of = 7'b0;
+        endcase
+    endfunction
+    wire [6:0] port_ready;
+    assign port_ready[PORT_LOAD]       = load_ready && !load_active;
+    assign port_ready[PORT_SLOT_READ]  = slot_read_ready;
+    assign port_ready[PORT_SLOT_WRITE] = slot_write_ready;
+    assign port_ready[PORT_STACK_PUSH] = stack_push_ready;
+    assign port_ready[PORT_STACK_POP]  = stack_pop_ready;
+    assign port_ready[PORT_RANDOM]     = random_ready;
+    assign port_ready[PORT_EXIT]       = exit_ready;
+
+    reg [context_count-1:0] static_ready_next, static_ready, last_selected_mask;
     reg [context_count-1:0] context_ready;
     integer context_index;
     reg [INSTRUCTION_BITS-1:0] candidate;
@@ -272,25 +318,19 @@ module stage_engine #(
             if (reads_source_b(candidate_opcode) && source_is_register(source_b_of(candidate))
                 && register_busy[context_index][source_register(source_b_of(candidate))])
                 candidate_blocked = 1'b1;
-            if (writes_register(candidate_opcode)
-                && (register_busy[context_index][destination_of(candidate)]
-                    || reservation[1 + write_latency(candidate_opcode)]))
+            if (writes_register(candidate_opcode) && register_busy[context_index][destination_of(candidate)])
                 candidate_blocked = 1'b1;
             if (uses_flag(candidate_opcode) && flag_busy[context_index][flag_of(candidate)])
                 candidate_blocked = 1'b1;
-            case (candidate_opcode)
-                OPCODE_LOAD:   if (!load_ready || load_active) candidate_blocked = 1'b1;
-                OPCODE_SLOAD:  if (!slot_read_ready)  candidate_blocked = 1'b1;
-                OPCODE_SSTORE: if (!slot_write_ready) candidate_blocked = 1'b1;
-                OPCODE_PUSH:   if (!stack_push_ready) candidate_blocked = 1'b1;
-                OPCODE_POP:    if (!stack_pop_ready)  candidate_blocked = 1'b1;
-                OPCODE_RAND:   if (!random_ready)     candidate_blocked = 1'b1;
-                OPCODE_EXIT:   if (!exit_ready || register_busy[context_index] != 0 || flag_busy[context_index] != 0)
-                                   candidate_blocked = 1'b1;
-                default: ;
-            endcase
-            context_ready[context_index] = context_state[context_index] == CONTEXT_RUNNING
-                                        && instruction_valid[context_index] && !candidate_blocked;
+            if (candidate_opcode == OPCODE_EXIT
+                && (register_busy[context_index] != 0 || flag_busy[context_index] != 0))
+                candidate_blocked = 1'b1;
+            static_ready_next[context_index] = context_state[context_index] == CONTEXT_RUNNING
+                                            && instruction_valid[context_index] && !candidate_blocked;
+            // Live part
+            context_ready[context_index] = static_ready[context_index] && !last_selected_mask[context_index]
+                                        && (reservation & next_reservation_mask[context_index]) == 0
+                                        && (next_port[context_index] & ~port_ready) == 0;
         end
     end
 
@@ -314,7 +354,7 @@ module stage_engine #(
                                             || (selected_opcode == OPCODE_BR  &&  selected_flag_value)
                                             || (selected_opcode == OPCODE_BRN && !selected_flag_value);
     wire [PC_BITS-1:0]          selected_next_pc = branch_taken ? immediate_of(selected_instruction)
-                                                                : program_counter[selected] + 1'b1;
+                                                                : next_sequential_pc[selected];
 
     // ---- fetch: one context without an instruction per clock --------------------
     reg                    fetch_valid;
@@ -329,6 +369,8 @@ module stage_engine #(
                 fetch_context = fetch_offset;
             end
     end
+
+    wire [INSTRUCTION_BITS-1:0] fetched_instruction = program_memory[program_counter[fetch_context]];
 
     // ---- start: the lowest free context ------------------------------------------
     reg                    free_valid;
@@ -345,15 +387,22 @@ module stage_engine #(
     end
     assign start_ready = free_valid;
 
-    // ---- issue stage registers ---------------------------------------------------------
+    // ---- read stage registers (clock S+1) -------------------------------------------------
+    reg                        read_valid;
+    reg [CONTEXT_BITS-1:0]     read_context;
+    reg [INSTRUCTION_BITS-1:0] read_instruction;
+    reg [SLOT_BITS-1:0]        read_slot;
+    wire [SOURCE_BITS-1:0]     read_source_a = source_a_of(read_instruction);
+    wire [SOURCE_BITS-1:0]     read_source_b = source_b_of(read_instruction);
+
+    // ---- issue stage registers (clock S+2) ------------------------------------------------
     reg                        issue_valid;
     reg [CONTEXT_BITS-1:0]     issue_context;
     reg [INSTRUCTION_BITS-1:0] issue_instruction;
     reg [SLOT_BITS-1:0]        issue_slot;
+    reg [vector_bytes*8-1:0]   operand_a, operand_b;   // operand registers
 
     wire [OPCODE_BITS-1:0]    issue_opcode    = opcode_of(issue_instruction);
-    wire [SOURCE_BITS-1:0]    issue_source_a  = source_a_of(issue_instruction);
-    wire [SOURCE_BITS-1:0]    issue_source_b  = source_b_of(issue_instruction);
     wire [IMMEDIATE_BITS-1:0] issue_immediate = immediate_of(issue_instruction);
     wire [TAG_BITS-1:0]       issue_tag = {{(TAG_BITS - TAG_USED_BITS){1'b0}},
                                            mask_of(issue_instruction), destination_of(issue_instruction), issue_context};
@@ -380,9 +429,9 @@ module stage_engine #(
         .write_mask(write_valid ? write_mask : 3'b000),
         .write_address({write_context, write_register}),
         .write_data(write_data),
-        .read_address_a({issue_context, source_register(issue_source_a)}),
+        .read_address_a({read_context, source_register(read_source_a)}),
         .read_data_a(register_data_a),
-        .read_address_b({issue_context, source_register(issue_source_b)}),
+        .read_address_b({read_context, source_register(read_source_b)}),
         .read_data_b(register_data_b)
     );
 
@@ -403,11 +452,11 @@ module stage_engine #(
         .write_context(load_context),
         .write_row(fill_row),
         .write_words(fill_record[fill_row*3*FLOAT_BITS +: 3*FLOAT_BITS]),
-        .read_context_a(issue_context),
-        .read_word_a(issue_source_a[SOURCE_INDEX_OFFSET +: SOURCE_INDEX_BITS]),
+        .read_context_a(read_context),
+        .read_word_a(read_source_a[SOURCE_INDEX_OFFSET +: SOURCE_INDEX_BITS]),
         .read_data_a(record_data_a),
-        .read_context_b(issue_context),
-        .read_word_b(issue_source_b[SOURCE_INDEX_OFFSET +: SOURCE_INDEX_BITS]),
+        .read_context_b(read_context),
+        .read_word_b(read_source_b[SOURCE_INDEX_OFFSET +: SOURCE_INDEX_BITS]),
         .read_data_b(record_data_b)
     );
 
@@ -435,8 +484,8 @@ module stage_engine #(
         end
     endfunction
 
-    wire [VECTOR_BITS-1:0] operand_a = operand(issue_source_a, register_data_a, record_data_a);
-    wire [VECTOR_BITS-1:0] operand_b = operand(issue_source_b, register_data_b, record_data_b);
+    wire [VECTOR_BITS-1:0] read_operand_a = operand(read_source_a, register_data_a, record_data_a);
+    wire [VECTOR_BITS-1:0] read_operand_b = operand(read_source_b, register_data_b, record_data_b);
     wire [FLOAT_BITS-1:0]  operand_a_x = vector_x(operand_a);
     wire [FLOAT_BITS-1:0]  operand_b_x = vector_x(operand_b);
 
@@ -548,6 +597,8 @@ module stage_engine #(
                     alu_value[alu_lane*FLOAT_BITS +: FLOAT_BITS] =
                         operand_a[alu_lane*FLOAT_BITS +: FLOAT_BITS] + immediate_extended;
             OPCODE_IMULHI: alu_value = broadcast({16'd0, high_product[31:16]});
+            OPCODE_IAND:   alu_value = operand_a & operand_b;
+            OPCODE_IOR:    alu_value = operand_a | operand_b;
             default:       alu_value = operand_a;   // MOV
         endcase
     end
@@ -579,7 +630,7 @@ module stage_engine #(
 
     // ---- interface requests (issue clock) ----------------------------------------------
     assign load_valid          = issue_valid && issue_opcode == OPCODE_LOAD;
-    assign load_kind           = issue_immediate[1:0];
+    assign load_kind           = issue_immediate[RECORD_KIND_BITS-1:0];
     assign load_index          = operand_a_x;
     assign slot_read_valid     = issue_valid && issue_opcode == OPCODE_SLOAD;
     assign slot_read_slot      = issue_slot;
@@ -668,8 +719,11 @@ module stage_engine #(
                 program_counter[reset_index] <= 0;
             end
             instruction_valid <= 0;
+            static_ready      <= 0;
+            last_selected_mask <= 0;
             reservation       <= 0;
             round_robin       <= 0;
+            read_valid        <= 1'b0;
             issue_valid       <= 1'b0;
             alu_valid         <= 1'b0;
             load_active       <= 1'b0;
@@ -737,22 +791,32 @@ module stage_engine #(
             end
 
             // Reservation table: one clock later; reserve the selected op's write clock
-            reservation <= (reservation >> 1)
-                         | ((select_valid && writes_register(selected_opcode)) ? ({{(RESERVATION_LENGTH-1){1'b0}}, 1'b1}
-                                                                                  << write_latency(selected_opcode)) : 0);
+            reservation <= (reservation >> 1) | (select_valid ? (next_reservation_mask[selected] >> 1) : 0);
+
+            // Registered part of the readiness, and the context selected now (masked next clock)
+            static_ready       <= static_ready_next;
+            last_selected_mask <= select_valid ? ({{(context_count-1){1'b0}}, 1'b1} << selected) : 0;
+
+            // Read stage -> issue stage, with the operands
+            issue_valid       <= read_valid;
+            issue_context     <= read_context;
+            issue_instruction <= read_instruction;
+            issue_slot        <= read_slot;
+            operand_a         <= read_operand_a;
+            operand_b         <= read_operand_b;
 
             // Select: all bookkeeping for the selected instruction
-            issue_valid       <= select_valid;
-            issue_context     <= selected;
-            issue_instruction <= selected_instruction;
-            issue_slot        <= context_slot[selected];
+            read_valid        <= select_valid;
+            read_context      <= selected;
+            read_instruction  <= selected_instruction;
+            read_slot         <= context_slot[selected];
             if (select_valid) begin
                 round_robin                 <= selected + 1'b1;
                 instruction_valid[selected] <= 1'b0;
                 program_counter[selected]   <= selected_next_pc;
-                if (writes_register(selected_opcode))
+                if (next_writes_register[selected])
                     register_busy[selected][destination_of(selected_instruction)] <= 1'b1;
-                if (writes_flag(selected_opcode))
+                if (next_writes_flag[selected])
                     flag_busy[selected][flag_of(selected_instruction)] <= 1'b1;
                 if (selected_opcode == OPCODE_LOAD) begin
                     context_state[selected] <= CONTEXT_LOADING;
@@ -765,7 +829,14 @@ module stage_engine #(
 
             // Fetch
             if (fetch_valid) begin
-                next_instruction[fetch_context]  <= program_memory[program_counter[fetch_context]];
+                next_instruction[fetch_context]  <= fetched_instruction;
+                next_reservation_mask[fetch_context] <=
+                    writes_register(opcode_of(fetched_instruction))
+                    ? ({{(RESERVATION_LENGTH-1){1'b0}}, 1'b1} << (2 + write_latency(opcode_of(fetched_instruction)))) : 0;
+                next_port[fetch_context]            <= port_of(opcode_of(fetched_instruction));
+                next_writes_register[fetch_context] <= writes_register(opcode_of(fetched_instruction));
+                next_writes_flag[fetch_context]     <= writes_flag(opcode_of(fetched_instruction));
+                next_sequential_pc[fetch_context]   <= program_counter[fetch_context] + 1'b1;
                 instruction_valid[fetch_context] <= 1'b1;
             end
 

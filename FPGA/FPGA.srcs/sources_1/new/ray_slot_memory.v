@@ -89,8 +89,9 @@ module ray_slot_memory #(
             wire push_write = write_valid[writer];
             wire push_exit  = exit_valid[writer];
             wire push       = push_write || push_exit;
-            // Room for a request in the next clock, counting the one arriving now
-            assign write_ready[writer] = count + push < writer_depth;
+            // Room for a request two clocks from now (stage_engine's ready contract: a request
+            // selected in the previous clock may still arrive in the next), counting the one arriving now
+            assign write_ready[writer] = count + push + 1 < writer_depth;
             assign exit_ready[writer]  = write_ready[writer];
 
             assign head_valid[writer]   = count != 0;
