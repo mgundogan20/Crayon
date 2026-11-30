@@ -143,6 +143,8 @@ This synthesizes, places, routes, and writes `FPGA/output/top.bit`, timing, powe
    ```
 
    The script programs `FPGA/output/top.bit` if you built one, and otherwise the prebuilt `FPGA/bitstream/top.bit`. `--bitstream <file>` picks a specific file. Press BTNC (reset) once afterwards.
+
+   This loads the design over JTAG, so it is lost at power-off. To keep it, add `--flash` (e.g. `-tclargs --flash`, combinable with `--bitstream`): the script writes the bitstream to the board's QSPI flash, and the FPGA loads it at every power-up. Set jumper JP1 (MODE) to **QSPI** for this. Flashing takes a minute or two; if your board revision has a different flash chip, pass `--flash_part <name>` (e.g. `mt25ql128-spi-x1_x2_x4`).
 2. Export a scene from Unity (step 3), or use `scene.bin` from a built-in scene: `dotnet run --project FPGA/testcases/RtReference -- scene <dir>`.
 3. Render it:
 

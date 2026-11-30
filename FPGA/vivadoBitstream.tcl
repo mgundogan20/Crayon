@@ -2,6 +2,9 @@ set script_dir [file dirname [file normalize [info script]]]
 set output_dir [file join $script_dir "output"]
 set bitstream ""
 set output_dir_given 0
+set flash 0
+# QSPI flash on the Nexys A7-100T / Nexys 4 DDR (16 MB). Override with --flash_part if your board revision differs.
+set flash_part "s25fl128sxxxxxx0-spi-x1_x2_x4"
 
 for {set i 0} {$i < $argc} {incr i} {
     set option [lindex $argv $i]
@@ -24,8 +27,17 @@ for {set i 0} {$i < $argc} {incr i} {
         if {[file pathtype $bitstream] eq "relative"} {
             set bitstream [file normalize [file join [pwd] $bitstream]]
         }
+    } elseif {$option eq "--flash" || $option eq "-flash"} {
+        set flash 1
+    } elseif {$option eq "--flash_part" || $option eq "-flash_part"} {
+        incr i
+        if {$i >= $argc} {
+            error "Missing part name after $option"
+        }
+        set flash_part [lindex $argv $i]
     } elseif {$option eq "--help" || $option eq "-help"} {
-        puts "Usage: vivado -mode batch -source FPGA/vivadoBitstream.tcl ?-tclargs --bitstream <path> | --output_dir <path>?"
+        puts "Usage: vivado -mode batch -source FPGA/vivadoBitstream.tcl ?-tclargs --bitstream <path> | --output_dir <path>? ?--flash ?--flash_part <part>??"
+        puts "  --flash  write the bitstream to the board's QSPI flash so it loads at every power-up (set jumper JP1 to QSPI)"
         exit 0
     } else {
         error "Unknown option: $option"
@@ -85,7 +97,48 @@ if {$target_device eq ""} {
 
 current_hw_device $target_device
 refresh_hw_device -update_hw_probes false $target_device
-set_property PROGRAM.FILE $bitstream $target_device
-program_hw_devices $target_device
+
+if {!$flash} {
+    set_property PROGRAM.FILE $bitstream $target_device
+    program_hw_devices $target_device
+    refresh_hw_device $target_device
+    puts "Programmed [get_property PART $target_device] (until power-off; add -tclargs --flash to keep it)"
+    return
+}
+
+# Persistent programming: convert the .bit to a flash image and write it to the QSPI flash.
+# The FPGA loads it from flash at every power-up when jumper JP1 (MODE) is set to QSPI.
+set cfgmem_part [lindex [get_cfgmem_parts $flash_part] 0]
+if {$cfgmem_part eq ""} {
+    error "Flash part $flash_part not known to this Vivado; pass the right one with --flash_part (see get_cfgmem_parts *128*)"
+}
+set flash_dir [file join $script_dir "output"]
+file mkdir $flash_dir
+set flash_image [file join $flash_dir "[file rootname [file tail $bitstream]]_flash.bin"]
+write_cfgmem -force -format bin -interface SPIx4 -size 16 -loadbit "up 0x00000000 $bitstream" -file $flash_image
+puts "Flash image written to: $flash_image"
+
+create_hw_cfgmem -hw_device $target_device $cfgmem_part
+set cfgmem [get_property PROGRAM.HW_CFGMEM $target_device]
+set_property PROGRAM.ADDRESS_RANGE {use_file} $cfgmem
+set_property PROGRAM.FILES [list $flash_image] $cfgmem
+set_property PROGRAM.PRM_FILE {} $cfgmem
+set_property PROGRAM.UNUSED_PIN_TERMINATION {pull-none} $cfgmem
+set_property PROGRAM.BLANK_CHECK 0 $cfgmem
+set_property PROGRAM.ERASE 1 $cfgmem
+set_property PROGRAM.CFG_PROGRAM 1 $cfgmem
+set_property PROGRAM.VERIFY 1 $cfgmem
+set_property PROGRAM.CHECKSUM 0 $cfgmem
+
+# The flash is reached through a small bridge design that Vivado loads into the FPGA first
+if {![string equal [get_property PROGRAM.HW_CFGMEM_TYPE $target_device] [get_property MEM_TYPE [get_property CFGMEM_PART $cfgmem]]]} {
+    set_property PROGRAM.BITFILE [get_property PROGRAM.HW_CFGMEM_BITFILE $target_device] $target_device
+    program_hw_devices $target_device
+}
+puts "Erasing, writing and verifying flash (takes a minute or two)..."
+program_hw_cfgmem -hw_cfgmem $cfgmem
+
+# Reboot the FPGA so it loads the new design from flash now, replacing the bridge
+boot_hw_device $target_device
 refresh_hw_device $target_device
-puts "Programmed [get_property PART $target_device]"
+puts "Flashed $flash_part; [get_property PART $target_device] now loads $bitstream at every power-up (JP1 must be on QSPI)"
