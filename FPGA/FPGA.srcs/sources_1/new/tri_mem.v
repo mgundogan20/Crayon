@@ -28,7 +28,10 @@ module tri_mem #(
     input wire [tri_bytes*8-1:0] tri_in,
     input wire writing,
     input wire [$clog2(max_tri_count)-1:0] address,
-    output reg [tri_bytes*8-1:0] tri_out
+    output reg [tri_bytes*8-1:0] tri_out,
+    // Read-only port B (the ray pipeline's Shade engine; port A is the loader and the other readers)
+    input wire [$clog2(max_tri_count)-1:0] address_b,
+    output reg [tri_bytes*8-1:0] tri_out_b
     );
     
 
@@ -40,4 +43,7 @@ module tri_mem #(
         else
             tri_out <= memory[address];
     end
+
+    always @(posedge clk)
+        tri_out_b <= memory[address_b];
 endmodule

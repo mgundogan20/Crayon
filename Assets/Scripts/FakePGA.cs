@@ -2,6 +2,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Ports;
 using System.Threading.Tasks;
+using System.IO;
+using System.IO.Ports;
+using System.Threading.Tasks;
 using UnityEngine;
 
 public struct RTRay
@@ -88,10 +91,10 @@ public class FakePGA : MonoBehaviour
         }
         light_triangles = lights.ToArray();
 
-        bvh.createTree();
-    if (usingFPGA)
+        if (usingFPGA)
         {
-        LoadScene();
+            bvh.createTree();
+            LoadScene();
         }
     }
 
@@ -445,6 +448,7 @@ public class FakePGA : MonoBehaviour
                 WriteVector(writer, material.emissionColor);
                 writer.Write(material.smoothness);
             }
+            // Light: the emissive triangle's material_id and V0, so the hardware needn't look up the triangle
             foreach (int triangleIndex in light_triangles)
             {
                 writer.Write(all_tri[triangleIndex].material_id);
@@ -455,6 +459,7 @@ public class FakePGA : MonoBehaviour
             packet = stream.ToArray();
         }
 
+        // A full scene takes about a second at 3 Mbaud, so don't time out while it goes out
         fpgaSerial.WriteTimeout = SerialPort.InfiniteTimeout;
         fpgaSerial.Write(packet, 0, packet.Length);
         fpgaSerial.WriteTimeout = FpgaReadTimeoutMs;
@@ -470,6 +475,7 @@ public class FakePGA : MonoBehaviour
         writer.Write(vector.z);
     }
 
+    // Runs on a worker thread: must not touch Unity objects
     static byte[] ExchangeFrame(SerialPort serial, byte[] packet, int byteCount, int readTimeoutMs)
     {
         serial.ReadTimeout = readTimeoutMs;
@@ -483,6 +489,8 @@ public class FakePGA : MonoBehaviour
         return frame;
     }
 
+    // Each record carries its pixel index i = y * width + x, so records may arrive in any order;
+    // only accum_col is used by RenderFrame
     static RTRay[,] DecodeFpgaFrame(byte[] frame, int width, int height)
     {
         RTRay[,] rays = new RTRay[width, height];
