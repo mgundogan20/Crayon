@@ -50,6 +50,10 @@ public class FakePGA : MonoBehaviour
     // FPGA mode: send the camera over UART and display the frame the FPGA sends back.
     // System.IO.Ports needs Player Settings > Api Compatibility Level = .NET Framework.
     public bool usingFPGA = false;
+    // FPGA mode only: show frames on the board's VGA monitor (render command A5 5F). The FPGA then
+    // sends no pixels, just one done byte per frame, so nothing is drawn here. Set X_res = Y_res = 250
+    // (the FPGA's VGA frame buffer); larger frames are cropped on the monitor.
+    public bool fpgaVgaOnly = false;
     public string fpgaPort = "COM4";
     public int fpgaBaud = 3_000_000;
     // Round trip of the last FPGA frame (send camera -> last pixel received), in milliseconds
@@ -276,6 +280,9 @@ public class FakePGA : MonoBehaviour
     const byte FpgaSync = 0xA5;
     const byte FpgaLoadCommand = 0x5A;
     const byte FpgaRenderCommand = 0x5E;
+    const byte FpgaRenderVgaCommand = 0x5F;   // VGA only: the reply is FpgaDoneByte instead of the pixels
+    const byte FpgaDoneByte = 0xD0;
+    const int FpgaVgaFrameTimeoutMs = 60000;  // a VGA-only frame sends nothing until it is done
     const int CameraBytes = 2 + 2 + 4 + 4 * 3 * 4 + 4;
     const int PixelIndexBytes = 4;                    // u32 y * width + x
     const int ColorBytes = 3 * 4;                     // float3 accumulated color
@@ -286,6 +293,7 @@ public class FakePGA : MonoBehaviour
     Task<byte[]> fpgaRequest;           // frame in flight, null when idle
     int fpgaRequestGeneration;          // cameraGeneration when the request was sent
     int fpgaRequestWidth, fpgaRequestHeight;
+    bool fpgaRequestVgaOnly;            // the request was A5 5F: its reply is the done byte
     System.Diagnostics.Stopwatch fpgaStopwatch;
     bool fpgaErrorLogged;
     int cameraGeneration;               // bumped whenever accumulation resets, so stale frames are dropped
@@ -306,7 +314,10 @@ public class FakePGA : MonoBehaviour
                 fpgaErrorLogged = false;
                 lastFpgaFrameMs = (float)fpgaStopwatch.Elapsed.TotalMilliseconds;
                 lastFrameMs = lastFpgaFrameMs;
-                RenderFrame(DecodeFpgaFrame(fpgaRequest.Result, fpgaRequestWidth, fpgaRequestHeight));
+                if (!fpgaRequestVgaOnly)
+                    RenderFrame(DecodeFpgaFrame(fpgaRequest.Result, fpgaRequestWidth, fpgaRequestHeight));
+                else if (fpgaRequest.Result[0] != FpgaDoneByte)
+                    LogFpgaError("FakePGA: expected the FPGA's done byte, got 0x" + fpgaRequest.Result[0].ToString("X2"));
             }
             // otherwise the camera moved while the frame was in flight: drop it
             fpgaRequest = null;
@@ -324,12 +335,15 @@ public class FakePGA : MonoBehaviour
         // Everything that touches Unity objects happens here, on the main thread
         byte[] packet = BuildCameraPacket();
         SerialPort serial = fpgaSerial;
-        int byteCount = X_res * Y_res * PixelBytes;
+        bool vgaOnly = fpgaVgaOnly;
+        int byteCount = vgaOnly ? 1 : X_res * Y_res * PixelBytes;
+        int readTimeoutMs = vgaOnly ? FpgaVgaFrameTimeoutMs : FpgaReadTimeoutMs;
+        fpgaRequestVgaOnly = vgaOnly;
         fpgaRequestWidth = X_res;
         fpgaRequestHeight = Y_res;
         fpgaRequestGeneration = cameraGeneration;
         fpgaStopwatch = System.Diagnostics.Stopwatch.StartNew();
-        fpgaRequest = Task.Run(() => ExchangeFrame(serial, packet, byteCount));
+        fpgaRequest = Task.Run(() => ExchangeFrame(serial, packet, byteCount, readTimeoutMs));
     }
 
     bool OpenFpga()
@@ -382,7 +396,7 @@ public class FakePGA : MonoBehaviour
         using (BinaryWriter writer = new BinaryWriter(stream)) // BinaryWriter is always little-endian
         {
             writer.Write(FpgaSync);
-            writer.Write(FpgaRenderCommand);
+            writer.Write(fpgaVgaOnly ? FpgaRenderVgaCommand : FpgaRenderCommand);
             writer.Write((ushort)X_res);
             writer.Write((ushort)Y_res);
             writer.Write((uint)Random.Range(int.MinValue, int.MaxValue)); // seed for the hardware's jitter
@@ -465,8 +479,9 @@ public class FakePGA : MonoBehaviour
     }
 
     // Runs on a worker thread: must not touch Unity objects
-    static byte[] ExchangeFrame(SerialPort serial, byte[] packet, int byteCount)
+    static byte[] ExchangeFrame(SerialPort serial, byte[] packet, int byteCount, int readTimeoutMs)
     {
+        serial.ReadTimeout = readTimeoutMs;
         serial.DiscardInBuffer();
         serial.Write(packet, 0, packet.Length);
 

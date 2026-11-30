@@ -45,7 +45,8 @@ module uart_parser #(
     output wire [node_address_bytes*8-1:0] scene_node_count,   // of the last load; the root is node count - 1
     output wire [light_address_bytes*8-1:0] scene_light_count, // of the last load; 0 = no shadow rays
     output reg  [camera_bytes*8-1:0]       camera_record,
-    output reg                             camera_write        // one-clock pulse when camera_record is complete
+    output reg                             camera_write,       // one-clock pulse when camera_record is complete
+    output reg                             camera_vga_only     // the camera came with A5 5F: show on VGA only, no pixel records
 );
     // ------------------------------------------------------------------
     // Sizes
@@ -60,6 +61,7 @@ module uart_parser #(
     // ------------------------------------------------------------------
     localparam [7:0] CMD_LOAD   = 8'h5A;
     localparam [7:0] CMD_RENDER = 8'h5E;
+    localparam [7:0] CMD_RENDER_VGA = 8'h5F;   // same camera record; pixels go to the VGA frame buffer only
 
     localparam [1:0] SELECT_NODE     = 2'd0;   // same encoding in memory_arbiter
     localparam [1:0] SELECT_TRIANGLE = 2'd1;
@@ -112,6 +114,7 @@ module uart_parser #(
             load_done          <= 1'b0;
             camera_record      <= 0;
             camera_write       <= 1'b0;
+            camera_vga_only    <= 1'b0;
         end else begin
             // Pulses default low; set for one clock below.
             memory_write       <= 1'b0;
@@ -131,7 +134,14 @@ module uart_parser #(
                         rec_index  <= 0;
                         case (rx_data)
                             CMD_LOAD:   state <= COUNT_BVH;
-                            CMD_RENDER: state <= CAMERA;
+                            CMD_RENDER: begin
+                                state           <= CAMERA;
+                                camera_vga_only <= 1'b0;
+                            end
+                            CMD_RENDER_VGA: begin
+                                state           <= CAMERA;
+                                camera_vga_only <= 1'b1;
+                            end
                             8'hA5:      state <= START;   // A5 A5 5A still syncs
                             default:    state <= IDLE;
                         endcase

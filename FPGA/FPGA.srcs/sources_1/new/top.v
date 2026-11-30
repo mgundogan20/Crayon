@@ -44,6 +44,8 @@ module top #(
     parameter integer generate_contexts = 4,                                 // ray pipeline: contexts per engine (Box is the busiest)
     parameter integer box_contexts      = 8,
     parameter integer box_engine_count  = 2,                                 // ray pipeline: Box engines sharing the Box queue (1 or 2); Box carries ~90% of the work
+    parameter integer vga_frame_width   = 250,                               // VGA frame buffer (block RAM, 12 bits per pixel), shown centered in 640x480
+    parameter integer vga_frame_height  = 250,
     parameter integer triangle_contexts = 8,
     parameter integer shade_contexts    = 8,
     parameter integer shadow_contexts   = 4,
@@ -62,7 +64,12 @@ module top #(
     input  wire uart_rx,
     output wire uart_tx,
     output wire load_done,
-    output wire frame_busy
+    output wire frame_busy,
+    output wire [3:0] vga_red,
+    output wire [3:0] vga_green,
+    output wire [3:0] vga_blue,
+    output wire vga_horizontal_sync,
+    output wire vga_vertical_sync
 );
 
     // ------------------------------------------------------------------
@@ -103,6 +110,7 @@ module top #(
     wire [node_address_bytes*8-1:0]  scene_node_count;
     wire [light_address_bytes*8-1:0] scene_light_count;
     wire                            camera_write;
+    wire                            camera_vga_only;   // render command A5 5F
 
     uart_parser #(
         .mat_bytes(mat_bytes),
@@ -129,7 +137,8 @@ module top #(
         .scene_node_count(scene_node_count),
         .scene_light_count(scene_light_count),
         .camera_record(camera_record),
-        .camera_write(camera_write)
+        .camera_write(camera_write),
+        .camera_vga_only(camera_vga_only)
     );
 
     // ------------------------------------------------------------------
@@ -384,12 +393,46 @@ module top #(
         end
     endgenerate
 
+    // ------------------------------------------------------------------
+    // Pixel sinks: the VGA frame buffer always, the UART unless the frame
+    // came with A5 5F (VGA only), which ends with a one-byte done reply
+    // ------------------------------------------------------------------
+    reg  frame_vga_only;
+    reg  frame_busy_before;
+    always @(posedge clk) begin
+        if (rst) begin
+            frame_vga_only    <= 1'b0;
+            frame_busy_before <= 1'b0;
+        end else begin
+            if (camera_valid)
+                frame_vga_only <= camera_vga_only;
+            frame_busy_before <= frame_busy;
+        end
+    end
+    wire frame_done_request = frame_vga_only && frame_busy_before && !frame_busy;
+
+    wire vga_ready, sender_ready;
+    assign pixel_ready = vga_ready && (frame_vga_only || sender_ready);
+
+    vga_display #(
+        .float_bytes(float_bytes), .color_bytes(color_bytes), .pixel_index_bytes(pixel_index_bytes),
+        .pixel_bytes(pixel_bytes), .resolution_bytes(resolution_bytes),
+        .frame_width(vga_frame_width), .frame_height(vga_frame_height)
+    ) vga_display (
+        .clk(clk), .rst(rst),
+        .pixel_data(pixel_data), .pixel_valid(pixel_valid && pixel_ready), .pixel_ready(vga_ready),
+        .x_resolution(x_resolution),
+        .vga_red(vga_red), .vga_green(vga_green), .vga_blue(vga_blue),
+        .vga_horizontal_sync(vga_horizontal_sync), .vga_vertical_sync(vga_vertical_sync)
+    );
+
     frame_sender #(.pixel_bytes(pixel_bytes)) frame_sender(
         .clk(clk),
         .rst(rst),
         .pixel_data(pixel_data),
-        .pixel_valid(pixel_valid),
-        .pixel_ready(pixel_ready),
+        .pixel_valid(pixel_valid && pixel_ready && !frame_vga_only),
+        .pixel_ready(sender_ready),
+        .done_request(frame_done_request),
         .tx_start(tx_start),
         .tx_data(tx_data),
         .tx_ready(tx_ready)
