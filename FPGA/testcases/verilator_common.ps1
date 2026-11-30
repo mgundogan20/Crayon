@@ -80,14 +80,15 @@ function Invoke-DotnetTool([string] $Project, [string[]] $Arguments) {
 # Builds a --binary --timing simulation of $Top from $Sources into $BuildDir, then runs it with
 # $PlusArgs. Throws if the build or the simulation fails. With -Reuse, an existing executable in
 # $BuildDir is run without rebuilding when it is newer than every source file.
+# -ExtraFlags: more Verilator options, e.g. "-DRECORD_TRAV"
 function Invoke-VerilatorTest([string] $Top, [string[]] $Sources, [string] $BuildDir, [string[]] $PlusArgs = @(),
-                              [switch] $Reuse) {
+                              [switch] $Reuse, [string[]] $ExtraFlags = @()) {
     $ErrorActionPreference = "Continue"   # compilers write progress to stderr; exit codes are checked
     $verilator = Get-Verilator
     $mdir = Join-Path $BuildDir "verilator"
     New-Item -ItemType Directory -Force -Path $mdir | Out-Null
     $flags = @("--binary", "--timing", "-Wno-fatal", "-Wno-WIDTH", "-Wno-UNUSED", "-Wno-DECLFILENAME", "-O2",
-               "--top-module", $Top)
+               "--top-module", $Top) + $ExtraFlags
 
     $built = Join-Path $mdir "V$Top.exe"
     if ($Reuse -and (Test-Path -LiteralPath $built)) {

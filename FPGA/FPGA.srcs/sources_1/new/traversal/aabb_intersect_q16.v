@@ -160,9 +160,10 @@ module rt_ray_inv #(
     wire        nx, ny, nz, zx, zy, zz;
     rt_recip #(.TAGW(TAGW)) recip_x(.clk(clk), .rst(rst), .in_valid(in_valid), .x(dir_x), .in_tag(in_tag),
         .out_valid(out_valid), .rm(rx), .p(px), .neg(nx), .zero(zx), .out_tag(out_tag));
-    rt_recip #(.TAGW(1)) recip_y(.clk(clk), .rst(rst), .in_valid(1'b0), .x(dir_y), .in_tag(1'b0),
+    // y and z run with the same valid as x (their out_valid is unused), not a constant 0
+    rt_recip #(.TAGW(1)) recip_y(.clk(clk), .rst(rst), .in_valid(in_valid), .x(dir_y), .in_tag(1'b0),
         .out_valid(), .rm(ry), .p(py), .neg(ny), .zero(zy), .out_tag());
-    rt_recip #(.TAGW(1)) recip_z(.clk(clk), .rst(rst), .in_valid(1'b0), .x(dir_z), .in_tag(1'b0),
+    rt_recip #(.TAGW(1)) recip_z(.clk(clk), .rst(rst), .in_valid(in_valid), .x(dir_z), .in_tag(1'b0),
         .out_valid(), .rm(rz), .p(pz), .neg(nz), .zero(zz), .out_tag());
     assign inv_x = {zx, nx, px, rx};
     assign inv_y = {zy, ny, py, ry};

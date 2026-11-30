@@ -309,7 +309,7 @@ public class RTTraversalDemo : MonoBehaviour
         string where = settings.renderer == RendererKind.FpgaSimulation ? "RTL simulation" : "board";
         fpgaStatus = cycles.HasValue
             ? $"FPGA frame ({where}): {width}x{height}, {settings.fpgaSamples} sample(s) in {cycles.Value:N0} clock cycles = " +
-              $"{cycles.Value / 1e5:F2} ms at 100 MHz   ({seconds:F0} s wall time)"
+              $"{cycles.Value * 1e3 / FpgaProtocol.ClockHz:F2} ms at {FpgaProtocol.ClockHz / 1e6:F0} MHz   ({seconds:F0} s wall time)"
             : $"FPGA frame ({where}): {width}x{height}, {settings.fpgaSamples} sample(s) ({seconds:F0} s wall time)";
         samplesDone = settings.fpgaSamples;
         if (settings.logStats) Debug.Log(fpgaStatus + "\n" + fpgaJob.Output);

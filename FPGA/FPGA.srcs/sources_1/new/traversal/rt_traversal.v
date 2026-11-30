@@ -154,8 +154,10 @@ module rt_traversal #(
         .inv_x(box_ix4), .inv_y(box_iy4), .inv_z(box_iz4), .t_max(box_t4),
         .in_tag({box_slot4, box_one4, ch_a4, ch_b4}),
         .out_valid(box_done), .hit(hit_a), .t_entry(t_a), .out_tag(box_tag));
+    // Same valid as box_unit_a (its out_valid is unused): no constant-tied control input, so
+    // synthesis has no reason to treat it as a special copy of box_unit_a
     aabb_intersect_q16 #(.TAGW(1)) box_unit_b(
-        .clk(clk), .rst(rst), .in_valid(1'b0),
+        .clk(clk), .rst(rst), .in_valid(box_go4),
         .min_x(node_b[159:128]), .min_y(node_b[191:160]), .min_z(node_b[223:192]),
         .max_x(node_b[255:224]), .max_y(node_b[287:256]), .max_z(node_b[319:288]),
         .origin_x(box_ox4), .origin_y(box_oy4), .origin_z(box_oz4),

@@ -23,8 +23,11 @@ param(
     [string] $ResultDir = "",
     [switch] $ReuseBuild,
     [double] $MaxMse = 0.002,
-    [double] $MaxBadFraction = 0.01
+    [double] $MaxBadFraction = 0.01,
+    [int] $Renders = 1
 )
+# -Renders N        send the render command N times without a reset (as the board does between
+#                   BTNC presses) and compare every frame with the reference
 # -ResultDir <dir>  also copy fpga_rgb.hex and comparison.ppm there (the Unity demo uses this)
 # -Samples N        built-in scenes: render N times (seeds Seed..Seed+N-1) and average (default 1);
 #                   the reference is averaged the same way. With -ExportDir the export's params.txt sets it
@@ -60,7 +63,7 @@ if ($ExportDir -ne "") {
 if ($ExportDir -ne "" -and $Samples -gt 0) {
     throw "-Samples applies to built-in scenes; an export's samples are set when exporting (params.txt)"
 }
-$simArgs = @("+dir=" + (Format-SimPath $sceneDir))
+$simArgs = @(("+dir=" + (Format-SimPath $sceneDir)), "+renders=$Renders")
 $sources = @((Join-Path $PSScriptRoot "raytrace_tb.sv")) + (Get-AcceleratorSources)
 Invoke-VerilatorTest "raytrace_tb" $sources $build $simArgs -Reuse:$ReuseBuild
 
@@ -68,8 +71,23 @@ if ($ResultDir -ne "") {
     Copy-Item -LiteralPath (Join-Path $sceneDir "fpga_rgb.hex") -Destination $ResultDir -Force
 }
 try {
+    # Renders after the first: compare each in its own folder (RtReference compare reads fpga_rgb.hex)
+    $failed = @()
+    for ($k = 1; $k -lt $Renders; $k++) {
+        $kDir = Join-Path $build "scene_render$k"
+        New-Item -ItemType Directory -Force -Path $kDir | Out-Null
+        foreach ($name in @("reference_rgb.hex", "params.txt")) { Copy-Item -LiteralPath (Join-Path $sceneDir $name) -Destination $kDir -Force }
+        Copy-Item -LiteralPath (Join-Path $sceneDir "fpga_rgb_$k.hex") -Destination (Join-Path $kDir "fpga_rgb.hex") -Force
+        Write-Host "--- render $k (no reset since render 0)"
+        try {
+            Invoke-DotnetTool "RtReference\RtReference.csproj" @("compare", $kDir, "--max-mse", "$MaxMse",
+                "--max-bad-fraction", "$MaxBadFraction")
+        } catch { $failed += $k }
+    }
+    Write-Host "--- render 0 (first after reset)"
     Invoke-DotnetTool "RtReference\RtReference.csproj" @("compare", $sceneDir, "--max-mse", "$MaxMse",
         "--max-bad-fraction", "$MaxBadFraction")
+    if ($failed.Count -gt 0) { throw "Renders $($failed -join ', ') (without reset) do not match the reference" }
 } finally {
     if ($ResultDir -ne "" -and (Test-Path -LiteralPath (Join-Path $sceneDir "comparison.ppm"))) {
         Copy-Item -LiteralPath (Join-Path $sceneDir "comparison.ppm") -Destination $ResultDir -Force

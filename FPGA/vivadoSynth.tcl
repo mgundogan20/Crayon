@@ -61,7 +61,10 @@ foreach source $sources {
 }
 read_xdc $constraints
 
-synth_design -top top -part $part
+# Options shared with the netlist regression check (testcases/run_netlist_replay.ps1); see the file
+source [file join $script_dir "synth_options.tcl"]
+puts "Synthesis options: $synth_options"
+synth_design -top top -part $part {*}$synth_options
 report_timing_summary -file [file join $output_dir "post_synth_timing.rpt"] -report_unconstrained -max_paths 10
 report_power -file [file join $output_dir "post_synth_power.rpt"]
 report_utilization -file [file join $output_dir "post_synth_utilization.rpt"]

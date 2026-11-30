@@ -19,6 +19,8 @@ import sys
 
 FPGA_DIR = os.path.dirname(os.path.abspath(__file__))
 SOURCES = [os.path.join("FPGA.srcs", "sources_1", "new"), os.path.join("FPGA.srcs", "constrs_1", "new")]
+# Single files that also decide what the bitstream contains (synthesis options)
+SOURCE_FILES = ["synth_options.tcl"]
 PREBUILT = os.path.join(FPGA_DIR, "bitstream")
 
 
@@ -35,6 +37,9 @@ def source_hashes():
                 data = f.read().replace(b"\r\n", b"\n")
             name = folder.replace(os.sep, "/") + "/" + os.path.relpath(path, root).replace(os.sep, "/")
             hashes[name] = hashlib.sha256(data).hexdigest()
+    for name in SOURCE_FILES:
+        with open(os.path.join(FPGA_DIR, name), "rb") as f:
+            hashes[name] = hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
     return hashes
 
 
@@ -57,6 +62,13 @@ def timing_summary(path):
             return f"WNS {values[0]} ns, TNS {values[1]} ns, WHS {values[4]} ns, THS {values[5]} ns" + \
                    (" -- all timing constraints met" if met else " -- TIMING NOT MET")
     return None
+
+
+def core_clock_mhz():
+    """The core clock: CLK_HZ's default in top.v."""
+    text = open(os.path.join(FPGA_DIR, SOURCES[0], "top.v"), encoding="utf-8").read()
+    match = re.search(r"parameter\s+integer\s+CLK_HZ\s*=\s*([\d_]+)", text)
+    return f"{int(match.group(1).replace('_', '')) / 1e6:g}" if match else "?"
 
 
 def publish(build_dir):
@@ -82,7 +94,7 @@ def publish(build_dir):
     bit_hash = hashlib.sha256(open(bit, "rb").read()).hexdigest()
 
     with open(os.path.join(PREBUILT, "BUILD_INFO.txt"), "w", encoding="utf-8", newline="\n") as f:
-        f.write("Prebuilt bitstream for the Nexys 4 DDR / Nexys A7-100T (xc7a100tcsg324-1), 100 MHz.\n")
+        f.write(f"Prebuilt bitstream for the Nexys 4 DDR / Nexys A7-100T (xc7a100tcsg324-1), {core_clock_mhz()} MHz.\n")
         f.write("Program it with: vivado -mode batch -source FPGA/vivadoBitstream.tcl\n")
         f.write("Check it still matches the sources with: python FPGA/bitstream_info.py check\n\n")
         f.write(f"Published:  {datetime.datetime.now().astimezone().isoformat(timespec='seconds')}\n")

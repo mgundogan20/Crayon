@@ -7,7 +7,7 @@ Crayon is a ray tracer with two implementations of the same algorithm:
 
 Both build a bounding volume hierarchy (BVH), trace triangle meshes with the Möller–Trumbore test, and support emissive materials, diffuse lighting, shadow rays to emissive triangles, and smoothness-controlled glossy and mirror reflections, with Monte Carlo sampling.
 
-FakePGA is the reference: its per-ray code has no Unity dependency and is shared, unchanged, by Unity, by the interactive demo, and by the tools that check the hardware. The FPGA loads a scene over UART, renders a full frame in hardware, and sends it back. Under Verilator its frames match FakePGA's with a normalized MSE of about 5×10⁻⁴, and the design meets timing at 100 MHz after place and route.
+FakePGA is the reference: its per-ray code has no Unity dependency and is shared, unchanged, by Unity, by the interactive demo, and by the tools that check the hardware. The FPGA loads a scene over UART, renders a full frame in hardware, and sends it back. Under Verilator its frames match FakePGA's with a normalized MSE of about 5×10⁻⁴. On a Nexys A7-100T it runs at 75 MHz and reproduces the RTL simulation bit for bit.
 
 **Contents:**
 
@@ -134,6 +134,8 @@ vivado -mode batch -source FPGA/vivadoSynth.tcl
 
 This synthesizes, places, routes, and writes `FPGA/output/top.bit`, timing, power, and utilization reports, and a routed checkpoint. `FPGA/output/` is git-ignored scratch, overwritten by every build; add `-tclargs --output_dir <path>` to choose another folder. It takes about 15 minutes; check `post_impl_timing.rpt` for "All user specified timing constraints are met". To update the committed bitstream with your build, run `python FPGA/bitstream_info.py publish`. It refuses builds that miss timing, and rewrites `BUILD_INFO.txt`; commit both files afterwards.
 
+Synthesis keeps the module hierarchy (`-flatten_hierarchy none`, set in `FPGA/synth_options.tcl`). With Vivado's default, its optimizations across module boundaries miscompiled the traversal engine: RTL simulation passed, but on the board about 30% of primary hits were lost. After changing the traversal engine or the synthesis options, run the netlist check (`run_netlist_replay.ps1`, see [Verification](#verification)) before trusting a build.
+
 ### 5. Render on the board and compare
 
 1. Program the board:
@@ -154,7 +156,7 @@ This synthesizes, places, routes, and writes `FPGA/output/top.bit`, timing, powe
 
    The script:
    - Loads the scene, waits for the light list, and starts the render.
-   - Prints the hardware render time (cycles at 100 MHz, all samples).
+   - Prints the hardware render time (cycles, and time at the 75 MHz core clock; `--clock-mhz` for another build).
    - Reads the averaged frame back and writes `fpga.ppm` and `fpga_rgb.hex` next to `scene.bin`.
 
    LED LD1 is lit while the board builds the light list or renders. LD0 carries the one-clock `load_done` pulse, which is too short to see. If Windows assigns another COM port, pass `--port`.
@@ -212,7 +214,7 @@ Built-in scenes:
 
 | Parameter | Value |
 | --- | --- |
-| Clock, UART | 100 MHz; USB-UART 3,000,000 baud, 8N1 |
+| Clock, UART | 75 MHz core clock (an MMCM from the board's 100 MHz oscillator; `CLK_HZ` in `top.v`); USB-UART 3,000,000 baud, 8N1 |
 | Number format | signed Q16.16 (Q10.22 inside the triangle test); colors written as 8-bit RGB, clamped to [0, 1] |
 | Parallelism | 32 rays in flight; each clock: 2 box tests, 1 triangle test, 1 stack pop, 1 shading job |
 | Traversal stack | 32 entries per ray (status bit 3 reports an overflow) |
@@ -280,7 +282,7 @@ Sampling is deterministic (`RtSampling`): every random number is a hash of pixel
 
 ## FPGA accelerator
 
-The synthesizable top is `top` in [FPGA/FPGA.srcs/sources_1/new/top.v](FPGA/FPGA.srcs/sources_1/new/top.v), targeting the Artix-7 `xc7a100tcsg324-1` at 100 MHz.
+The synthesizable top is `top` in [FPGA/FPGA.srcs/sources_1/new/top.v](FPGA/FPGA.srcs/sources_1/new/top.v), targeting the Artix-7 `xc7a100tcsg324-1`. An MMCM makes the 75 MHz core clock from the board's 100 MHz oscillator; 75 MHz divides the 3 Mbaud UART exactly (25 clocks per bit). BTNC and the MMCM's lock are synchronized into one reset.
 
 ### Architecture
 
@@ -363,26 +365,26 @@ How the design reuses data instead of recomputing or refetching it:
 
 Simulated with Verilator against the RTL:
 
-| Scene | Render time at 100 MHz | Rays traced | Match with FakePGA |
+| Scene | Render time at 75 MHz | Rays traced | Match with FakePGA |
 | --- | --- | --- | --- |
-| `cornell`: 376 triangles, 64×64, 3 bounces, 1 sample | 260,748 cycles = 2.61 ms (8.4 Mrays/s) | 21,947 (10,156 of them shadow rays) | MSE 5.0×10⁻⁴, 0.27% of pixels off > 0.1 |
-| Unity demo scene (exported): 896 triangles, 64×48, 3 bounces | 194,997 cycles = 1.95 ms (5.8 Mrays/s) | 11,280 (4,352 of them shadow rays) | MSE 4.8×10⁻⁴, 0.16% of pixels off > 0.1 |
-| `simple`: 40×24, 3 bounces, 7 samples averaged on the chip | 139,182 cycles = 1.39 ms (19,883 per sample) | 14,082 (3,804 of them shadow rays) | MSE 8.9×10⁻⁵, 0.31% of pixels off > 0.1 |
+| `cornell`: 376 triangles, 64×64, 3 bounces, 1 sample | 260,748 cycles = 3.48 ms (6.3 Mrays/s) | 21,947 (10,156 of them shadow rays) | MSE 5.0×10⁻⁴, 0.27% of pixels off > 0.1 |
+| Unity demo scene (exported): 896 triangles, 64×48, 3 bounces | 194,997 cycles = 2.60 ms (4.3 Mrays/s) | 11,280 (4,352 of them shadow rays) | MSE 4.8×10⁻⁴, 0.16% of pixels off > 0.1 |
+| `simple`: 40×24, 3 bounces, 7 samples averaged on the chip | 139,182 cycles = 1.86 ms (19,883 per sample) | 14,082 (3,804 of them shadow rays) | MSE 8.9×10⁻⁵, 0.31% of pixels off > 0.1 |
 
 The traversal engine sustains about 1.05 steps per clock (box steps plus triangle tests) on these scenes.
 
-Implementation (Vivado 2024.2, `xc7a100tcsg324-1`, after place and route):
+Implementation (Vivado 2024.1, `xc7a100tcsg324-1`, after place and route; the committed bitstream):
 
 | | |
 | --- | --- |
-| Timing at 100 MHz | met: worst setup slack +0.001 ns, worst hold slack +0.009 ns, 0 failing endpoints |
-| LUTs | 42,036 of 63,400 (66%) |
-| Registers | 26,658 of 126,800 (21%) |
-| Block RAM tiles | 120.5 of 135 (89%); the 16-bit-per-channel frame buffer is 24 of them |
+| Timing at 75 MHz | met: worst setup slack +0.721 ns, worst hold slack +0.018 ns, 0 failing endpoints |
+| LUTs | 40,996 of 63,400 (65%) |
+| Registers | 29,287 of 126,800 (23%) |
+| Block RAM tiles | 121.5 of 135 (90%); the 16-bit-per-channel frame buffer is 24 of them |
 | DSP48E1 | 237 of 240 (98.75%); 3 are the frame buffer's averaging multipliers |
-| On-chip power | 1.99 W (Vivado estimate) |
+| On-chip power | 1.46 W (Vivado estimate) |
 
-The setup margin is thin because the device is nearly full of DSPs; `vivadoSynth.tcl` runs `phys_opt_design` after placement and routing to close it. Slot arbitration, closest-hit updates, and bounce completion are each split over registered stages for timing; this costs about 5% in cycles. The design has not yet been run on a physical board.
+On the board (Nexys A7-100T), renders are deterministic and match the RTL simulation bit for bit, cycle count included. The worst setup path is now the reset fan-out from the reset synchronizer, not logic. The design also met timing at 100 MHz (+0.005 ns, with `phys_opt_design` after placement and routing), but with no margin; 75 MHz keeps the UART exact and leaves room. Slot arbitration, closest-hit updates, and bounce completion are each split over registered stages for timing; this costs about 5% in cycles.
 
 ### UART protocol
 
@@ -412,9 +414,11 @@ Status bits:
 
 All tests compare the RTL with the C# code FakePGA runs. `.\FPGA\testcases\run_all.ps1` runs them all:
 
-- **End-to-end renders** (`run_raytrace.ps1`): built-in or Unity-exported scenes go through the UART protocol into the RTL. The frame is read back and compared with FakePGA's image as described above.
+- **End-to-end renders** (`run_raytrace.ps1`): built-in or Unity-exported scenes go through the UART protocol into the RTL. The frame is read back and compared with FakePGA's image as described above. `-Renders N` renders N times without a reset, as the board does between BTNC presses, and compares every frame.
 - **Unit differential tests:** Möller–Trumbore, the AABB slab test, the closest-hit update, and ray perturbation, each against its C# counterpart, with the pipelines fed one case per clock.
 - **UART load/readback** of the full `top`, including the UART PHY.
+
+RTL simulation cannot see a synthesis miscompile. `.\FPGA\testcases\run_netlist_replay.ps1` (not in `run_all.ps1`: it needs Vivado and takes 15–20 minutes) checks the traversal engine as Vivado builds it. It records every input and output of `rt_traversal` during a Verilator render, synthesizes `rt_traversal` with the build's options, replays the recorded inputs into the netlist in Vivado's simulator, and compares the outputs on every clock. It prints `MATCH` or the first clocks that differ. Run it after changing the traversal engine or `FPGA/synth_options.tcl`.
 
 In Unity, the demo's **RTCore → Run Traversal Validation** checks BVH traversal against brute force. The demo's image has also been checked against the `FakePGA` component: 0 of 43,200 pixels differ. Details: [FPGA/testcases/README.md](FPGA/testcases/README.md).
 
@@ -529,6 +533,7 @@ The folders follow the module hierarchy; see [Architecture](#architecture) for t
 Constraints: `FPGA/FPGA.srcs/constrs_1/new/constraints_nexys.xdc` (clock, reset, UART, LEDs). Build files:
 
 - `FPGA/vivadoSynth.tcl`: synthesis, implementation, reports, bitstream, written to `FPGA/output/` (git-ignored).
+- `FPGA/synth_options.tcl`: the `synth_design` options, shared by the build and the netlist check (`-flatten_hierarchy none`, and why).
 - `FPGA/vivadoBitstream.tcl`: program the board (your build, or the prebuilt bitstream).
 - `FPGA/bitstream/top.bit` and `BUILD_INFO.txt`: the committed prebuilt bitstream and what it was built from.
 - `FPGA/bitstream_info.py`: `check` whether the prebuilt bitstream matches the current sources (moved files with unchanged contents still match); `publish` a new build into `FPGA/bitstream/`.
@@ -546,7 +551,8 @@ dotnet run --project FPGA/testcases/RtReference -- luts FPGA/FPGA.srcs/sources_1
 | File | Role |
 | --- | --- |
 | `run_all.ps1` | Runs every test below |
-| `run_raytrace.ps1` + `raytrace_tb.sv` | End-to-end render on `rt_system`, compared with FakePGA (built-in scenes or `-ExportDir`; `-ResultDir` copies the frame out, `-ReuseBuild` skips recompiling) |
+| `run_raytrace.ps1` + `raytrace_tb.sv` | End-to-end render on `rt_system`, compared with FakePGA (built-in scenes or `-ExportDir`; `-Renders N` repeats without reset, `-ResultDir` copies the frame out, `-ReuseBuild` skips recompiling) |
+| `run_netlist_replay.ps1` + `synth_traversal_netlist.tcl` + `trav_replay_tb.sv` | Netlist check: the synthesized `rt_traversal` against a recording of the RTL, clock by clock (needs Vivado; not in `run_all.ps1`) |
 | `run_moller_trumbore.ps1`, `run_aabb.ps1`, `run_closest_hit.ps1`, `run_perturb.ps1` + matching `*_tb.sv` | Unit differential tests of the RTL math against the C# |
 | `run_verilator.ps1` + `FPGA/FPGA.srcs/sim_1/new/sceneloading_tb.v` | UART load/readback of the full `top` |
 | `verilator_common.ps1` | Shared Verilator/MSYS2 build-and-run helpers for the runners |

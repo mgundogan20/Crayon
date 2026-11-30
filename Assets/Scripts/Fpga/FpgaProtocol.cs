@@ -37,6 +37,7 @@ public static class FpgaProtocol
     public const int MaxBounces = 7;
     public const int MaxSamples = 256;     // samples per pixel, summed on the chip (16-bit sums)
     public const float MaxCoordinate = 16f; // keep geometry well inside Q16.16 range
+    public const double ClockHz = 75e6;     // core clock (top.v CLK_HZ): converts cycle counts to time
 
     // Null when the scene and render settings fit the FPGA, otherwise what does not fit
     public static string CheckLimits(RtScene scene, in RtCamera cam, int bounces, int samples = 1)

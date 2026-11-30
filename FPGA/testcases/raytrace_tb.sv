@@ -102,11 +102,44 @@ module raytrace_tb;
 
     reg [8191:0] dir;
     reg [8191:0] path;
+
+`ifdef RECORD_TRAV
+    // RECORD_TRAV (run_netlist_replay.ps1): writes <dir>/trav_io.txt, one line per clock of the first
+    // render: every input of rt_traversal as its flops sample it, then its outputs before the edge.
+    // trav_replay_tb.sv drives a synthesized rt_traversal with these inputs and compares its outputs.
+    integer trav_f = 0, trav_done = 0;
+    reg [8191:0] trav_path;
+    always @(posedge clk) begin
+        if (trav_f == 0 && trav_done == 0 && dut.core.render_busy) begin
+            $sformat(trav_path, "%0s/trav_io.txt", dir);
+            trav_f = $fopen(trav_path, "w");
+        end
+        if (trav_f != 0) begin
+            if (!dut.core.render_busy) begin $fclose(trav_f); trav_f = 0; trav_done = 1; end
+            else begin
+                $fwrite(trav_f, "%h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h ",
+                    dut.core.traversal.rst, dut.core.traversal.root, dut.core.traversal.start_valid,
+                    dut.core.traversal.start_slot, dut.core.traversal.start_ox, dut.core.traversal.start_oy,
+                    dut.core.traversal.start_oz, dut.core.traversal.start_dx, dut.core.traversal.start_dy,
+                    dut.core.traversal.start_dz, dut.core.traversal.start_tmax, dut.core.traversal.node_a,
+                    dut.core.traversal.node_b, dut.core.traversal.tri_data, dut.core.traversal.clear_stats, 1'b0);
+                $fwrite(trav_f, "%h %h %h %h %h %h %h %h %h %h %h %h\n",
+                    dut.core.traversal.done_valid, dut.core.traversal.done_slot, dut.core.traversal.done_hit,
+                    dut.core.traversal.done_t, dut.core.traversal.done_u, dut.core.traversal.done_v,
+                    dut.core.traversal.done_tri, dut.core.traversal.done_mat, dut.core.traversal.node_addr_a,
+                    dut.core.traversal.node_addr_b, dut.core.traversal.tri_addr, dut.core.traversal.stack_overflow);
+            end
+        end
+    end
+`endif
+
     integer width, height, nodes, tris, mats, lights, samples, avg_sum;
     integer f, r, i, start_cycle, render_cycles, timeout, expected;
     reg [7:0] st;
     reg [31:0] cyc;
     real seconds, steps_per_cycle;
+    integer renders, rk;
+    reg [31:0] frame_sum;
     integer traced = 0;
     always @(posedge clk) if (dut.core.tr_valid) traced <= traced + 1;
 
@@ -138,7 +171,10 @@ module raytrace_tb;
         if (dut.core.light_count != lights)
             $fatal(1, "Light list has %0d entries, reference has %0d", dut.core.light_count, lights);
 
-        // ---- render (every sample on the chip)
+        // ---- render (every sample on the chip); +renders=N repeats render + readback N times
+        // without a reset, as the board does between BTNC presses. Render k > 0 writes fpga_rgb_<k>.hex
+        if (!$value$plusargs("renders=%d", renders)) renders = 1;
+        for (rk = 0; rk < renders; rk = rk + 1) begin
         $sformat(path, "%0s/render.hex", dir);
         load_hex(path);
         send_stream();
@@ -166,11 +202,19 @@ module raytrace_tb;
                 $fatal(1, "Frame byte %0d is %0d; sum %0d / %0d samples should give %0d", i, rxq[i], avg_sum,
                        samples, (avg_sum + samples / 2) / samples);
         end
-        $sformat(path, "%0s/fpga_rgb.hex", dir);
+        if (rk == 0) $sformat(path, "%0s/fpga_rgb.hex", dir);
+        else         $sformat(path, "%0s/fpga_rgb_%0d.hex", dir, rk);
         f = $fopen(path, "w");
-        for (i = 0; i < width * height; i = i + 1)
+        frame_sum = 0;
+        for (i = 0; i < width * height; i = i + 1) begin
             $fwrite(f, "%02X%02X%02X\n", rxq[3*i], rxq[3*i+1], rxq[3*i+2]);
+            frame_sum = frame_sum * 31 + {rxq[3*i], rxq[3*i+1], rxq[3*i+2]};
+        end
         $fclose(f);
+        $display("Render %0d: %0d cycles, frame checksum %08h -> %0s", rk, render_cycles, frame_sum, path);
+        repeat (20) @(posedge clk);
+        end
+        $sformat(path, "%0s/fpga_rgb.hex", dir);
 
         // ---- status over the protocol
         repeat (20) @(posedge clk);

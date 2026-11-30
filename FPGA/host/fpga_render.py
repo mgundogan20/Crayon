@@ -70,6 +70,8 @@ def main():
     parser.add_argument("--baud", type=int, default=3_000_000)
     parser.add_argument("--out", default=None, help="PPM path (default: fpga.ppm next to the scene file)")
     parser.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for the load and the render")
+    parser.add_argument("--clock-mhz", type=float, default=75.0,
+                        help="core clock of the bitstream (top.v CLK_HZ), to convert cycles to time")
     args = parser.parse_args()
 
     stream = open(args.scene, "rb").read()
@@ -79,7 +81,7 @@ def main():
     load = stream[:-(RENDER_BYTES + 2)]
     width, height = struct.unpack_from("<HH", render, 2 + 52)
     samples = struct.unpack_from("<H", render, len(render) - 2)[0]
-    clock_hz = 100e6
+    clock_hz = args.clock_mhz * 1e6
     folder = os.path.dirname(os.path.abspath(args.scene))
 
     with serial.Serial(args.port, args.baud, timeout=2) as port:
@@ -97,7 +99,7 @@ def main():
         if st & STATUS_STACK_OVERFLOW:
             print("Warning: a traversal stack overflowed; some rays may have missed geometry")
         print(f"Rendered {width}x{height} x {samples} sample(s) in {cycles} cycles "
-              f"({cycles / clock_hz * 1e3:.3f} ms at 100 MHz, {cycles // max(samples, 1)} per sample)")
+              f"({cycles / clock_hz * 1e3:.3f} ms at {args.clock_mhz:g} MHz, {cycles // max(samples, 1)} per sample)")
 
         port.write(bytes([SYNC, CMD_READ_FRAME]))
         pixels = read_exact(port, width * height * 3, "the frame")

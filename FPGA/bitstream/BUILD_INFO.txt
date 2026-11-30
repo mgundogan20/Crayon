@@ -1,16 +1,16 @@
-Prebuilt bitstream for the Nexys 4 DDR / Nexys A7-100T (xc7a100tcsg324-1), 100 MHz.
+Prebuilt bitstream for the Nexys 4 DDR / Nexys A7-100T (xc7a100tcsg324-1), 75 MHz.
 Program it with: vivado -mode batch -source FPGA/vivadoBitstream.tcl
 Check it still matches the sources with: python FPGA/bitstream_info.py check
 
-Published:  2026-11-29T19:55:43-05:00
+Published:  2026-11-29T22:21:11-05:00
 Built with: Vivado v.2024.1 (win64) Build 5076996 Wed May 22 18:37:14 MDT 2024 using FPGA/vivadoSynth.tcl
-Timing:     WNS 0.005 ns, TNS 0.000 ns, WHS 0.025 ns, THS 0.000 ns -- all timing constraints met
-            Slice LUTs: 41991 of 63400 (66.23%)
-            Slice Registers: 26706 of 126800 (21.06%)
-            Block RAM Tile: 120.5 of 135 (89.26%)
+Timing:     WNS 0.721 ns, TNS 0.000 ns, WHS 0.018 ns, THS 0.000 ns -- all timing constraints met
+            Slice LUTs: 40996 of 63400 (64.66%)
+            Slice Registers: 29287 of 126800 (23.10%)
+            Block RAM Tile: 121.5 of 135 (90.00%)
             DSPs: 237 of 240 (98.75%)
-            Total On-Chip Power (W): 1.968
-top.bit SHA-256: 95784aa45504192be1a929191f92e05cd7d0a914fe0737123ae25373e4f8d629
+            Total On-Chip Power (W): 1.463
+top.bit SHA-256: 3ac88302dd72b2acc2b212763bbc1e13dac87f84be0d72df760d7039426d246d
 
 Sources (SHA-256, line endings normalized):
 12ff159c9c5adb825d1b1713dbc95b612126c1db35b32ba4a496987db5260632  FPGA.srcs/sources_1/new/arith/rt_luts.v
@@ -34,9 +34,10 @@ c0a8fe2621a65f55d48fd469f6ad24f976c214be987a8341d95d822398520fa5  FPGA.srcs/sour
 332f041b514d4413d93476a1b91d70d53a362bea4bfe46496696c52f99538ea5  FPGA.srcs/sources_1/new/system/uart_parser.v
 6af914c2255ee3bafc00a0111f91256b6098bea117f9b1e1e0514a11bf3fafd5  FPGA.srcs/sources_1/new/system/uart_rx.v
 7f64ae67cf8b6d5163c27bba2df6c1f4a5fba2f837588bc4851598466812646c  FPGA.srcs/sources_1/new/system/uart_tx.v
-4ae3fb538c1c439c01ed34b41a56d1d157cd0d47c67970dce987a68e0456c918  FPGA.srcs/sources_1/new/top.v
-9aaeb4b5ce7f248065aba244bf390d4d1148c6d331ceac88574a8d0232ab1dec  FPGA.srcs/sources_1/new/traversal/aabb_intersect_q16.v
+189af0e0b54119b9796d1933c4fd1f45267747166278ffe8095d294c236974e0  FPGA.srcs/sources_1/new/top.v
+6f90f2752a4f6db3bfa865f659cbf9fa5aac95df9b78e57d244cafe2a87c9ace  FPGA.srcs/sources_1/new/traversal/aabb_intersect_q16.v
 130938036642ea55b448ce657d5fce835361f74bc2c6b4832ad123793ba96342  FPGA.srcs/sources_1/new/traversal/closest_hit_q16.v
 dd776f296fa19211190d69caac0a8e5273d112105e2aa2e9d196e47ba9f3ecef  FPGA.srcs/sources_1/new/traversal/moller_trumbore_q16.v
-aa13ae16310f39515d0df4a5584a729aa2afc7b9470ce0251a14eb8acf7f82a7  FPGA.srcs/sources_1/new/traversal/rt_traversal.v
+1f06b02e18940369a2907849e43a14e0c0e358f53bb8040c1f92d880e16e51e2  FPGA.srcs/sources_1/new/traversal/rt_traversal.v
 d7abd5c6f68e4db595bd642df1f79f1b1e2628f64b23695fe89ef89e45091b6d  FPGA.srcs/constrs_1/new/constraints_nexys.xdc
+6d0430248aab2a33735f5cc42935f5bdc1e3f8d6ce5e994dbd9d0aadbbe37119  synth_options.tcl
