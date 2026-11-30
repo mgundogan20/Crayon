@@ -422,10 +422,14 @@ public partial class RTTraversalDemo
 
         // Four columns
         float top = panel.y + 66, bottom = footerY - 20, gap = 12f;
-        float colW = (panel.width - 60 - 3 * gap) / 4f;
+        // Column widths: the accelerator table gets a bit more room so its values don't wrap as much
+        float[] weights = { 0.9f, 1.0f, 0.95f, 1.15f };
+        float usable = panel.width - 60 - 3 * gap, x = panel.x + 30;
         for (int i = 0; i < 4; i++)
         {
-            Rect col = new Rect(panel.x + 30 + i * (colW + gap), top, colW, bottom - top);
+            float colW = usable * weights[i] / 4f;
+            Rect col = new Rect(x, top, colW, bottom - top);
+            x += colW + gap;
             GUI.Box(col, GUIContent.none, DemoStyle.Card_);
             GUILayout.BeginArea(new Rect(col.x + 14, col.y + 12, col.width - 28, col.height - 20));
             columnScroll[i] = GUILayout.BeginScrollView(columnScroll[i], false, false, GUIStyle.none, GUI.skin.verticalScrollbar);
@@ -580,7 +584,7 @@ public partial class RTTraversalDemo
         RowLabel("Progressive", "");
         settings.progressive = OnOff(settings.progressive);
         RowLabel("View", "");
-        int view = GUILayout.SelectionGrid((int)settings.viewMode, ViewNames, 3, DemoStyle.Option);
+        int view = GUILayout.SelectionGrid((int)settings.viewMode, ViewNames, 2, DemoStyle.Option);
         if (view != (int)settings.viewMode) { settings.viewMode = (ViewMode)view; ApplySettings(); }
         GUILayout.Space(6);
         GUILayout.Label($"{SystemInfo.processorCount} threads, {SystemInfo.processorType}", DemoStyle.Small);
@@ -607,11 +611,13 @@ public partial class RTTraversalDemo
     {
         GUILayout.Space(4);
         GUILayout.BeginHorizontal();
-        GUILayout.Label(key, DemoStyle.Body);
+        GUILayout.Label(key, NoWrap(DemoStyle.Body));
         GUILayout.FlexibleSpace();
-        GUILayout.Label(value, DemoStyle.Value);
+        GUILayout.Label(value, NoWrap(DemoStyle.Value));
         GUILayout.EndHorizontal();
     }
+
+    static GUIStyle NoWrap(GUIStyle s) => new GUIStyle(s) { wordWrap = false };
 
     int Choice(int value, int[] choices, int perRow)
     {
