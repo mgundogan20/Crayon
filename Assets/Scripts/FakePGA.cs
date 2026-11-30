@@ -91,9 +91,9 @@ public class FakePGA : MonoBehaviour
         }
         light_triangles = lights.ToArray();
 
+        bvh.createTree();
         if (usingFPGA)
         {
-            bvh.createTree();
             LoadScene();
         }
     }
