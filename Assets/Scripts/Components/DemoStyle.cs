@@ -1,25 +1,22 @@
 using UnityEngine;
 
-// Colors, textures, and IMGUI styles for the demo's UI (RTTraversalDemoUI.cs). Built once, on the
-// first OnGUI call, from generated textures, so the UI needs no assets.
+// Colors and IMGUI styles for the demo UI (RTTraversalDemoUI.cs). Built on the first OnGUI call
+// from 1x1 / 3x3 textures, so no assets are needed. Flat gray UI with a single accent color.
 public static class DemoStyle
 {
-    public static readonly Color Bg = new Color32(10, 12, 17, 255);
-    public static readonly Color Panel = new Color32(17, 20, 27, 250);
-    public static readonly Color Card = new Color32(27, 31, 41, 255);
-    public static readonly Color CardHover = new Color32(36, 41, 54, 255);
-    public static readonly Color Line = new Color32(52, 58, 74, 255);
-    public static readonly Color Text = new Color32(236, 239, 245, 255);
-    public static readonly Color Muted = new Color32(148, 156, 174, 255);
-    public static readonly Color Fpga = new Color32(255, 140, 64, 255);
-    public static readonly Color Fake = new Color32(82, 166, 255, 255);
-    public static readonly Color Good = new Color32(72, 200, 122, 255);
-    public static readonly Color Warn = new Color32(242, 190, 64, 255);
-    public static readonly Color Bad = new Color32(236, 88, 88, 255);
+    public static readonly Color Bg = new Color32(18, 18, 20, 255);
+    public static readonly Color Panel = new Color32(28, 28, 31, 255);
+    public static readonly Color Card = new Color32(38, 38, 42, 255);
+    public static readonly Color CardHover = new Color32(50, 50, 55, 255);
+    public static readonly Color Line = new Color32(70, 70, 76, 255);
+    public static readonly Color Text = new Color32(225, 225, 228, 255);
+    public static readonly Color Muted = new Color32(150, 150, 158, 255);
+    public static readonly Color Accent = new Color32(86, 140, 200, 255);
+    public static readonly Color Good = new Color32(130, 185, 130, 255);
+    public static readonly Color Bad = new Color32(215, 110, 100, 255);
 
-    public static GUIStyle Title, Subtitle, Section, Body, Small, Big, BigUnit, Value, Centered, CenteredSmall,
-                           Panel_, Card_, CardActiveFpga, CardActiveFake, Button, ButtonFpga, ButtonFake,
-                           OptionFpga, OptionFake, OptionNeutral, Chip, Slider, ThumbFpga, ThumbFake, Overlay;
+    public static GUIStyle Title, Section, Body, Small, Value, Centered, CenteredSmall, Caption, Tag,
+                           Panel_, Card_, Button, ButtonAccent, Option, Slider, Thumb;
     public static Texture2D White, BgTex, OverlayTex;
     static bool built;
 
@@ -30,52 +27,49 @@ public static class DemoStyle
 
         White = Solid(Color.white);
         BgTex = Solid(Bg);
-        OverlayTex = Solid(new Color(0f, 0f, 0f, 0.62f));
+        OverlayTex = Solid(new Color(0f, 0f, 0f, 0.6f));
 
-        Title = Label(34, Text, FontStyle.Bold);
-        Subtitle = Label(16, Muted, FontStyle.Normal);
-        Section = Label(13, Muted, FontStyle.Bold);
-        Section.margin = new RectOffset(0, 0, 14, 6);
-        Body = Label(15, Text, FontStyle.Normal);
+        Title = Label(22, Text, FontStyle.Bold);
+        Section = Label(14, Muted, FontStyle.Bold);
+        Section.margin = new RectOffset(0, 0, 14, 4);
+        Body = Label(14, Text, FontStyle.Normal);
         Small = Label(13, Muted, FontStyle.Normal);
-        Big = Label(32, Text, FontStyle.Bold);
-        BigUnit = Label(15, Muted, FontStyle.Normal);
-        Value = Label(15, Text, FontStyle.Bold);
+        Value = Label(14, Text, FontStyle.Bold);
         Value.alignment = TextAnchor.UpperRight;
-        Centered = Label(18, Text, FontStyle.Bold);
+        Centered = Label(16, Text, FontStyle.Bold);
         Centered.alignment = TextAnchor.MiddleCenter;
-        CenteredSmall = Label(14, Muted, FontStyle.Normal);
+        CenteredSmall = Label(13, Muted, FontStyle.Normal);
         CenteredSmall.alignment = TextAnchor.UpperCenter;
+        Caption = Label(13, Muted, FontStyle.Normal);
+        Caption.alignment = TextAnchor.UpperCenter;
+        Tag = Label(12, Text, FontStyle.Normal);
+        Tag.wordWrap = false;
+        Tag.padding = new RectOffset(6, 6, 2, 2);
+        Tag.normal.background = Solid(new Color(0f, 0f, 0f, 0.7f));
 
-        Panel_ = Box(Rounded(Panel, 10, Line), 10, new RectOffset(22, 22, 18, 18));
-        Card_ = Box(Rounded(Card, 8, null), 8, new RectOffset(16, 16, 12, 12));
-        CardActiveFpga = Box(Rounded(Card, 8, Fpga), 8, new RectOffset(16, 16, 12, 12));
-        CardActiveFake = Box(Rounded(Card, 8, Fake), 8, new RectOffset(16, 16, 12, 12));
-        Overlay = new GUIStyle { normal = { background = OverlayTex } };
+        Panel_ = Box(Square(Panel, Line), new RectOffset(22, 22, 18, 18));
+        Card_ = Box(Square(Card, null), new RectOffset(14, 14, 12, 12));
 
-        Button = MakeButton(Card, CardHover, Line, Text, 15);
-        ButtonFpga = MakeButton(Fpga, Color.Lerp(Fpga, Color.white, 0.15f), Color.Lerp(Fpga, Color.black, 0.15f), new Color32(20, 12, 6, 255), 17);
-        ButtonFake = MakeButton(Fake, Color.Lerp(Fake, Color.white, 0.15f), Color.Lerp(Fake, Color.black, 0.15f), new Color32(6, 14, 24, 255), 15);
+        Button = MakeButton(Card, CardHover, Line, Text);
+        ButtonAccent = MakeButton(Accent, Color.Lerp(Accent, Color.white, 0.12f), Color.Lerp(Accent, Color.black, 0.15f), Color.white);
 
-        OptionFpga = MakeOption(Fpga);
-        OptionFake = MakeOption(Fake);
-        OptionNeutral = MakeOption(new Color32(120, 130, 150, 255));
+        // Selectable option (SelectionGrid / Toggle): gray when off, accent when on
+        Option = MakeButton(Card, CardHover, Line, Text);
+        Option.fontStyle = FontStyle.Normal;
+        Option.padding = new RectOffset(8, 8, 6, 6);
+        Option.onNormal.background = Square(Accent, null);
+        Option.onHover.background = Square(Color.Lerp(Accent, Color.white, 0.1f), null);
+        Option.onActive.background = Option.onFocused.background = Option.onNormal.background;
+        Option.onNormal.textColor = Option.onHover.textColor = Option.onActive.textColor = Option.onFocused.textColor = Color.white;
 
-        Chip = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter,
-            padding = new RectOffset(10, 10, 4, 4), border = new RectOffset(6, 6, 6, 6),
-        };
-        Chip.normal.textColor = Color.white;
-
-        // Slider: a thin line in an 18 px tall track, and a round thumb
         Slider = new GUIStyle
         {
-            normal = { background = SliderTrack() }, border = new RectOffset(4, 4, 8, 8),
+            normal = { background = SliderTrack() }, border = new RectOffset(1, 1, 8, 8),
             fixedHeight = 18, margin = new RectOffset(4, 4, 6, 6), padding = new RectOffset(0, 0, 0, 0),
         };
-        ThumbFpga = Thumb(Fpga);
-        ThumbFake = Thumb(Fake);
+        Thumb = new GUIStyle { fixedWidth = 10, fixedHeight = 18 };
+        Thumb.normal.background = Solid(Text);
+        Thumb.hover.background = Thumb.active.background = Solid(Color.white);
     }
 
     static GUIStyle Label(int size, Color color, FontStyle style)
@@ -87,49 +81,25 @@ public static class DemoStyle
         return s;
     }
 
-    static GUIStyle Box(Texture2D background, int border, RectOffset padding)
+    static GUIStyle Box(Texture2D background, RectOffset padding)
     {
-        var s = new GUIStyle { border = new RectOffset(border, border, border, border), padding = padding };
+        var s = new GUIStyle { border = new RectOffset(1, 1, 1, 1), padding = padding };
         s.normal.background = background;
         return s;
     }
 
-    static GUIStyle MakeButton(Color fill, Color hover, Color pressed, Color text, int fontSize)
+    static GUIStyle MakeButton(Color fill, Color hover, Color pressed, Color text)
     {
         var s = new GUIStyle(GUI.skin.button)
         {
-            fontSize = fontSize, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter,
-            border = new RectOffset(7, 7, 7, 7), padding = new RectOffset(14, 14, 8, 8), margin = new RectOffset(3, 3, 3, 3),
+            fontSize = 14, fontStyle = FontStyle.Normal, alignment = TextAnchor.MiddleCenter,
+            border = new RectOffset(1, 1, 1, 1), padding = new RectOffset(12, 12, 6, 6), margin = new RectOffset(2, 2, 2, 2),
         };
-        s.normal.background = Rounded(fill, 7, null);
-        s.hover.background = Rounded(hover, 7, null);
-        s.active.background = Rounded(pressed, 7, null);
+        s.normal.background = Square(fill, Line);
+        s.hover.background = Square(hover, Line);
+        s.active.background = Square(pressed, Line);
         s.focused.background = s.normal.background;
         s.normal.textColor = s.hover.textColor = s.active.textColor = s.focused.textColor = text;
-        return s;
-    }
-
-    // Selectable option (SelectionGrid / Toggle): neutral when off, accent-filled when on
-    static GUIStyle MakeOption(Color accent)
-    {
-        var s = MakeButton(Card, CardHover, Line, Text, 14);
-        s.fontStyle = FontStyle.Normal;
-        s.padding = new RectOffset(8, 8, 7, 7);
-        s.onNormal.background = Rounded(accent, 7, null);
-        s.onHover.background = Rounded(Color.Lerp(accent, Color.white, 0.12f), 7, null);
-        s.onActive.background = s.onNormal.background;
-        s.onFocused.background = s.onNormal.background;
-        Color dark = new Color32(14, 16, 22, 255);
-        s.onNormal.textColor = s.onHover.textColor = s.onActive.textColor = s.onFocused.textColor = dark;
-        return s;
-    }
-
-    static GUIStyle Thumb(Color color)
-    {
-        var s = new GUIStyle { fixedWidth = 18, fixedHeight = 18 };
-        s.normal.background = Circle(color, 18);
-        s.hover.background = Circle(Color.Lerp(color, Color.white, 0.2f), 18);
-        s.active.background = s.hover.background;
         return s;
     }
 
@@ -141,62 +111,49 @@ public static class DemoStyle
         return t;
     }
 
-    // Rounded rectangle for 9-slicing (border = radius), with an optional 2 px outline
-    public static Texture2D Rounded(Color fill, int radius, Color? outline)
+    // 3x3 texture for 9-slicing: fill with an optional 1 px outline, square corners
+    static Texture2D Square(Color fill, Color? outline)
     {
-        int size = radius * 2 + 2;
-        var t = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        var t = new Texture2D(3, 3, TextureFormat.RGBA32, false)
         {
-            hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp,
+            hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
         };
-        var px = new Color[size * size];
-        for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-            {
-                // Distance outside the rounded shape (negative inside)
-                float cx = Mathf.Clamp(x + 0.5f, radius, size - radius), cy = Mathf.Clamp(y + 0.5f, radius, size - radius);
-                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(cx, cy)) - radius;
-                float alpha = Mathf.Clamp01(0.5f - d);
-                Color c = fill;
-                if (outline.HasValue) c = Color.Lerp(fill, outline.Value, Mathf.Clamp01(d + 2.5f));
-                c.a *= alpha;
-                px[y * size + x] = c;
-            }
-        t.SetPixels(px);
+        for (int y = 0; y < 3; y++)
+            for (int x = 0; x < 3; x++)
+                t.SetPixel(x, y, outline.HasValue && (x != 1 || y != 1) ? outline.Value : fill);
         t.Apply();
         return t;
     }
-
-    static Texture2D Circle(Color color, int size) => Rounded(color, size / 2 - 1, null);
 
     static Texture2D SliderTrack()
     {
-        const int w = 8, h = 18;
+        const int w = 3, h = 18;
         var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
-                t.SetPixel(x, y, y >= 7 && y <= 10 ? Line : Color.clear);
+                t.SetPixel(x, y, y >= 8 && y <= 9 ? Line : Color.clear);
         t.Apply();
         return t;
     }
 
-    // A filled rounded chip with text
-    public static void DrawChip(Rect r, string text, Color fill, Color textColor)
+    // Small text on a dark box, for status notes drawn over an image
+    public static void DrawTag(float x, float y, string text)
     {
-        GUI.DrawTexture(r, White, ScaleMode.StretchToFill, true, 0, fill, 0, 6f);
-        Chip.normal.textColor = textColor;
-        GUI.Label(r, text, Chip);
+        Vector2 size = Tag.CalcSize(new GUIContent(text));
+        GUI.Label(new Rect(x, y, size.x, size.y), text, Tag);
     }
-
-    public static float ChipWidth(string text) => Chip.CalcSize(new GUIContent(text)).x;
 
     public static void Fill(Rect r, Color c)
     {
         GUI.DrawTexture(r, White, ScaleMode.StretchToFill, true, 0, c, 0, 0);
     }
 
-    public static void FillRounded(Rect r, Color c, float radius)
+    // 1 px outline around r
+    public static void Outline(Rect r, Color c)
     {
-        GUI.DrawTexture(r, White, ScaleMode.StretchToFill, true, 0, c, 0, radius);
+        Fill(new Rect(r.x - 1, r.y - 1, r.width + 2, 1), c);
+        Fill(new Rect(r.x - 1, r.yMax, r.width + 2, 1), c);
+        Fill(new Rect(r.x - 1, r.y, 1, r.height), c);
+        Fill(new Rect(r.xMax, r.y, 1, r.height), c);
     }
 }

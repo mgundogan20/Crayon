@@ -610,7 +610,7 @@ public partial class RTTraversalDemo : MonoBehaviour
         differenceValid = false;
         if (!settings.matchFpga || settings.viewMode != ViewMode.PathTraced)
         {
-            differenceNote = "Turn on \"Use FPGA settings\" for FakePGA (Menu) to compare the two images";
+            differenceNote = "Turn on \"Use the FPGA's settings\" in the menu to compare";
             return;
         }
         if (!fpgaHasFrame || fakeTex == null || !FakeComplete || fpgaFrameView != fakeView)
