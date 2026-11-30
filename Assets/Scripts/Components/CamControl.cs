@@ -1,8 +1,8 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// Fly camera for Play mode (the demo puts it on RTcam). Moving the camera restarts the demo's
-// FakePGA render; in the FPGA modes press R to render the new view.
+// Fly camera for Play mode (the demo puts it on RTcam). Moving the camera restarts FakePGA's
+// render and sends the new view to the FPGA board (the RTL simulation re-renders only on R).
 //   Right mouse button held + move the mouse: look around
 //   W A S D: move, Q / E: down / up, Shift: faster, mouse wheel: change speed
 // It reads the camera's rotation when a drag starts instead of keeping its own copy, so scene

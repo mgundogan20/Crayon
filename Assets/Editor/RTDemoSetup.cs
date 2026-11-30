@@ -112,10 +112,11 @@ public static class RTDemoSetup
     {
         if (!EditorApplication.isPlaying) return;
         var demo = Object.FindFirstObjectByType<RTTraversalDemo>();
-        if (demo == null || !demo.completed) return;
+        if (demo == null || !demo.SceneReady) return;
         EditorApplication.update -= Finish;
         SessionState.EraseBool(ValidationKey);
-        Debug.Log("Traversal validation finished: " + demo.verificationMismatches + " mismatches");
-        if (Application.isBatchMode) EditorApplication.Exit(demo.verificationMismatches == 0 ? 0 : 1);
+        int mismatches = demo.VerifyTraversal();
+        Debug.Log("Traversal validation finished: " + mismatches + " mismatches (BVH vs brute force, 100 rays)");
+        if (Application.isBatchMode) EditorApplication.Exit(mismatches == 0 ? 0 : 1);
     }
 }
