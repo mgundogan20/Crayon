@@ -15,6 +15,8 @@ module scene_memory #(
     input  wire [max_tree_depth-1:0]        node_address,
     input  wire [node_bytes*8-1:0]          node_write_data,
     output wire [node_bytes*8-1:0]          node_data,
+    input  wire [max_tree_depth-1:0]        node_address_b,       // read-only port B, 1-clock registered read
+    output wire [node_bytes*8-1:0]          node_data_b,
 
     input  wire                             triangle_write,
     input  wire [$clog2(max_tri_count)-1:0] triangle_address,
@@ -41,7 +43,9 @@ module scene_memory #(
         .node_in(node_write_data),
         .writing(node_write),
         .address(node_address),
-        .node_out(node_data)
+        .node_out(node_data),
+        .address_b(node_address_b),
+        .node_out_b(node_data_b)
     );
 
     tri_mem #(.tri_bytes(tri_bytes), .max_tri_count(max_tri_count)) tri_mem(

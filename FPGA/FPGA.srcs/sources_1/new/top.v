@@ -38,6 +38,15 @@ module top #(
     parameter integer ray_slot_count   = 64,                                 // ray pipeline: rays in flight (power of two; tuned after synthesis)
     parameter integer slot_field_count = 16,                                 // ray pipeline: float3 fields per ray slot (power of two)
     parameter integer stack_depth      = 64,                                 // ray pipeline: traversal stack entries per slot (as BVH.cs)
+    parameter integer use_ray_pipeline = 1,                                  // 1: the ray-pool pipeline (ray_pipeline), 0: the FSM path (render_controller, debug); only one is built
+    parameter integer num_bounces      = 3,                                  // bounces per path (the pipeline's bounce_count uniform; path_tracer's default)
+    parameter integer samples_per_pixel = 1,                                 // ray pipeline: paths per pixel, averaged on chip (>= 1; each costs a full set of traversals: Box-bound on real scenes)
+    parameter integer generate_contexts = 4,                                 // ray pipeline: contexts per engine (Box is the busiest)
+    parameter integer box_contexts      = 8,
+    parameter integer box_engine_count  = 2,                                 // ray pipeline: Box engines sharing the Box queue (1 or 2); Box carries ~90% of the work
+    parameter integer triangle_contexts = 8,
+    parameter integer shade_contexts    = 8,
+    parameter integer shadow_contexts   = 4,
     parameter integer tag_bytes        = 2,                                  // tag on the *_tagged Floating-Point IPs (context, register); must match A_TUSER_Width in create_ip.tcl
     parameter integer CLK_HZ             = 100_000_000, // shared by uart_rx/uart_tx
     parameter integer BAUD               = 3_000_000,
@@ -147,6 +156,12 @@ module top #(
     wire [$clog2(max_light_count)-1:0] light_address;
     wire [light_bytes*8-1:0]           light_write_data;
     wire [light_bytes*8-1:0]           light_data;
+    wire [max_tree_depth-1:0]          node_address_b;       // read-only port B (ray pipeline: second Box engine)
+    wire [node_bytes*8-1:0]            node_data_b;
+    wire [$clog2(max_tri_count)-1:0]   triangle_address_b;   // read-only port B (ray pipeline: Shade)
+    wire [tri_bytes*8-1:0]             triangle_data_b;
+    wire [$clog2(max_mat_count)-1:0]   material_address_b;   // read-only port B (ray pipeline: Shadow)
+    wire [mat_bytes*8-1:0]             material_data_b;
 
     memory_arbiter #(
         .mat_bytes(mat_bytes),
@@ -201,14 +216,16 @@ module top #(
         .triangle_address(triangle_address),
         .triangle_write_data(triangle_write_data),
         .triangle_data(triangle_data),
-        .triangle_address_b({$clog2(max_tri_count){1'b0}}),   // port B: ray pipeline (roadmap step 7)
-        .triangle_data_b(),
+        .node_address_b(node_address_b),
+        .node_data_b(node_data_b),
+        .triangle_address_b(triangle_address_b),
+        .triangle_data_b(triangle_data_b),
         .material_write(material_write),
         .material_address(material_address),
         .material_write_data(material_write_data),
         .material_data(material_data),
-        .material_address_b({$clog2(max_mat_count){1'b0}}),   // port B: ray pipeline (roadmap step 7)
-        .material_data_b(),
+        .material_address_b(material_address_b),
+        .material_data_b(material_data_b),
         .light_write(light_write),
         .light_address(light_address),
         .light_write_data(light_write_data),
@@ -262,50 +279,110 @@ module top #(
     wire                     pixel_valid;
     wire                     pixel_ready;
 
-    render_controller #(
-        .mat_bytes(mat_bytes),
-        .max_mat_count(max_mat_count),
-        .tri_bytes(tri_bytes),
-        .max_tri_count(max_tri_count),
-        .node_bytes(node_bytes),
-        .max_tree_depth(max_tree_depth),
-        .light_bytes(light_bytes),
-        .max_light_count(max_light_count),
-        .light_address_bytes(light_address_bytes),
-        .float_bytes(float_bytes),
-        .vector_bytes(vector_bytes),
-        .resolution_bytes(resolution_bytes),
-        .seed_bytes(seed_bytes),
-        .color_bytes(color_bytes),
-        .pixel_index_bytes(pixel_index_bytes),
-        .pixel_bytes(pixel_bytes)
-    ) render_controller (
-        .clk(clk),
-        .rst(rst),
-        .camera_valid(camera_valid),
-        .x_resolution(x_resolution),
-        .y_resolution(y_resolution),
-        .seed(seed),
-        .camera_origin(camera_origin),
-        .camera_forward(camera_forward),
-        .camera_right(camera_right),
-        .camera_up(camera_up),
-        .angle_step(angle_step),
-        .root_node(root_node),
-        .light_count(scene_light_count),
-        .node_address(tracer_node_address),
-        .node_data(node_data),
-        .triangle_address(tracer_triangle_address),
-        .triangle_data(triangle_data),
-        .material_address(tracer_material_address),
-        .material_data(material_data),
-        .light_address(tracer_light_address),
-        .light_data(light_data),
-        .pixel_data(pixel_data),
-        .pixel_valid(pixel_valid),
-        .pixel_ready(pixel_ready),
-        .frame_busy(frame_busy)
-    );
+    generate
+        if (use_ray_pipeline == 0) begin : fsm_path
+            // One pixel at a time: ray_generator -> path_tracer per pixel
+            assign node_address_b     = 0;
+            assign triangle_address_b = 0;
+            assign material_address_b = 0;
+        render_controller #(
+            .mat_bytes(mat_bytes),
+            .max_mat_count(max_mat_count),
+            .tri_bytes(tri_bytes),
+            .max_tri_count(max_tri_count),
+            .node_bytes(node_bytes),
+            .max_tree_depth(max_tree_depth),
+            .light_bytes(light_bytes),
+            .max_light_count(max_light_count),
+            .light_address_bytes(light_address_bytes),
+            .float_bytes(float_bytes),
+            .vector_bytes(vector_bytes),
+            .resolution_bytes(resolution_bytes),
+            .seed_bytes(seed_bytes),
+            .color_bytes(color_bytes),
+            .pixel_index_bytes(pixel_index_bytes),
+            .pixel_bytes(pixel_bytes)
+        ) render_controller (
+            .clk(clk),
+            .rst(rst),
+            .camera_valid(camera_valid),
+            .x_resolution(x_resolution),
+            .y_resolution(y_resolution),
+            .seed(seed),
+            .camera_origin(camera_origin),
+            .camera_forward(camera_forward),
+            .camera_right(camera_right),
+            .camera_up(camera_up),
+            .angle_step(angle_step),
+            .root_node(root_node),
+            .light_count(scene_light_count),
+            .node_address(tracer_node_address),
+            .node_data(node_data),
+            .triangle_address(tracer_triangle_address),
+            .triangle_data(triangle_data),
+            .material_address(tracer_material_address),
+            .material_data(material_data),
+            .light_address(tracer_light_address),
+            .light_data(light_data),
+            .pixel_data(pixel_data),
+            .pixel_valid(pixel_valid),
+            .pixel_ready(pixel_ready),
+            .frame_busy(frame_busy)
+        );
+        end else begin : ray_pool
+            // The ray-pool pipeline (roadmap step 7). Uniforms: microcode_isa.py UNIFORM_FIELDS.
+            localparam integer SLOT_BITS = $clog2(ray_slot_count);
+            wire [32*float_bytes*8-1:0] uniforms;
+            assign uniforms[0*32 +: 32]  = {{(32 - max_tree_depth){1'b0}}, root_node};
+            assign uniforms[1*32 +: 32]  = {{(32 - light_address_bytes*8){1'b0}}, scene_light_count};
+            assign uniforms[2*32 +: 32]  = num_bounces;
+            assign uniforms[3*32 +: 32]  = angle_step;
+            assign uniforms[4*32 +: 32]  = {{(32 - resolution_bytes*8){1'b0}}, x_resolution >> 1};   // C# integer division
+            assign uniforms[5*32 +: 32]  = {{(32 - resolution_bytes*8){1'b0}}, y_resolution >> 1};
+            assign uniforms[6*32 +: 96]  = camera_origin;
+            assign uniforms[9*32 +: 96]  = camera_forward;
+            assign uniforms[12*32 +: 96] = camera_right;
+            assign uniforms[15*32 +: 96] = camera_up;
+            assign uniforms[18*32 +: 32] = (samples_per_pixel < 1) ? 1 : samples_per_pixel;
+            assign uniforms[32*32-1:19*32] = 0;
+
+            wire                   random_load;
+            wire [2:0]             random_valid, random_ready;
+            wire [3*SLOT_BITS-1:0] random_slot;     // unused: one global stream (roadmap decision 8)
+            wire [3*seed_bytes*8-1:0] random_value;
+
+            random_server #(.seed_bytes(seed_bytes), .requester_count(3)) random_server (
+                .clk(clk), .rst(rst), .load(random_load), .seed(seed),
+                .random_valid(random_valid), .random_ready(random_ready), .random_value(random_value)
+            );
+
+            ray_pipeline #(
+                .mat_bytes(mat_bytes), .max_mat_count(max_mat_count), .tri_bytes(tri_bytes),
+                .max_tri_count(max_tri_count), .node_bytes(node_bytes), .max_tree_depth(max_tree_depth),
+                .light_bytes(light_bytes), .max_light_count(max_light_count), .float_bytes(float_bytes),
+                .vector_bytes(vector_bytes), .resolution_bytes(resolution_bytes), .color_bytes(color_bytes),
+                .pixel_index_bytes(pixel_index_bytes), .pixel_bytes(pixel_bytes), .tag_bytes(tag_bytes),
+                .ray_slot_count(ray_slot_count), .slot_field_count(slot_field_count), .stack_depth(stack_depth),
+                .generate_contexts(generate_contexts), .box_contexts(box_contexts),
+                .triangle_contexts(triangle_contexts), .shade_contexts(shade_contexts),
+                .shadow_contexts(shadow_contexts), .box_engine_count(box_engine_count)
+            ) ray_pipeline (
+                .clk(clk), .rst(rst), .uniforms(uniforms),
+                .camera_valid(camera_valid), .x_resolution(x_resolution), .y_resolution(y_resolution),
+                .frame_busy(frame_busy), .random_load(random_load),
+                .pixel_data(pixel_data), .pixel_valid(pixel_valid), .pixel_ready(pixel_ready),
+                .node_address(tracer_node_address), .node_data(node_data),
+                .node_address_b(node_address_b), .node_data_b(node_data_b),
+                .triangle_address(tracer_triangle_address), .triangle_data(triangle_data),
+                .triangle_address_b(triangle_address_b), .triangle_data_b(triangle_data_b),
+                .material_address(tracer_material_address), .material_data(material_data),
+                .material_address_b(material_address_b), .material_data_b(material_data_b),
+                .light_address(tracer_light_address), .light_data(light_data),
+                .random_valid(random_valid), .random_ready(random_ready), .random_slot(random_slot),
+                .random_value(random_value)
+            );
+        end
+    endgenerate
 
     frame_sender #(.pixel_bytes(pixel_bytes)) frame_sender(
         .clk(clk),
