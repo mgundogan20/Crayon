@@ -2,15 +2,15 @@ Prebuilt bitstream for the Nexys 4 DDR / Nexys A7-100T (xc7a100tcsg324-1), 100 M
 Program it with: vivado -mode batch -source FPGA/vivadoBitstream.tcl
 Check it still matches the sources with: python FPGA/bitstream_info.py check
 
-Published:  2026-11-28T18:32:01-05:00
-Built with: Vivado v.2024.2 (win64) Build 5239630 Fri Nov 08 22:35:27 MST 2024 using FPGA/vivadoSynth.tcl
-Timing:     WNS 0.001 ns, TNS 0.000 ns, WHS 0.009 ns, THS 0.000 ns -- all timing constraints met
-            Slice LUTs: 42036 of 63400 (66.30%)
-            Slice Registers: 26658 of 126800 (21.02%)
+Published:  2026-11-29T19:55:43-05:00
+Built with: Vivado v.2024.1 (win64) Build 5076996 Wed May 22 18:37:14 MDT 2024 using FPGA/vivadoSynth.tcl
+Timing:     WNS 0.005 ns, TNS 0.000 ns, WHS 0.025 ns, THS 0.000 ns -- all timing constraints met
+            Slice LUTs: 41991 of 63400 (66.23%)
+            Slice Registers: 26706 of 126800 (21.06%)
             Block RAM Tile: 120.5 of 135 (89.26%)
             DSPs: 237 of 240 (98.75%)
-            Total On-Chip Power (W): 1.987
-top.bit SHA-256: bdcd85968a457a484827b0ec4e1df319888fd455c2030647b25ea1c346006cad
+            Total On-Chip Power (W): 1.968
+top.bit SHA-256: 95784aa45504192be1a929191f92e05cd7d0a914fe0737123ae25373e4f8d629
 
 Sources (SHA-256, line endings normalized):
 12ff159c9c5adb825d1b1713dbc95b612126c1db35b32ba4a496987db5260632  FPGA.srcs/sources_1/new/arith/rt_luts.v
@@ -20,7 +20,7 @@ f48bf1c12d3384075936ef1599380a0aff6644f0d38bdb27ec0bb15072479130  FPGA.srcs/sour
 89709594c339c04a46c65a70622b3693ee0d1db79d284d89c8e97f2c1ffa2e60  FPGA.srcs/sources_1/new/core/rt_core.v
 faeb6039b2ddd8b836ce089457bf7bae6e517d9494e9593a44f8dd7833285ddc  FPGA.srcs/sources_1/new/core/rt_light_builder.v
 81e65efb7e86d8a4cde2758d5071e9b3a9140afbb825ea14ab68356f9744c5b8  FPGA.srcs/sources_1/new/core/rt_mat_cache.v
-44fcbff919ba054dd7f3fd6ec56921d6715e0d3e3da10ca8e13555b8870fcd98  FPGA.srcs/sources_1/new/core/rt_scheduler.v
+fe7bde56c0594f0c706122683f37904f0c24339b0288343d3f4ff062e55f5fa6  FPGA.srcs/sources_1/new/core/rt_scheduler.v
 381c355072880ebd2a7e04873eb2916959934bd002de9ee70477f68363181e59  FPGA.srcs/sources_1/new/memory/bvh_mem.v
 ed1be0ada6bee2b121e3a231758719bd8e6758f0638e04c7791d08522b01c49f  FPGA.srcs/sources_1/new/memory/mat_mem.v
 b8c7949a58bd07516a32ebf2d5ff7ed0007ecb2e0afb7be30c035222de1f3330  FPGA.srcs/sources_1/new/memory/rt_dpram.v
