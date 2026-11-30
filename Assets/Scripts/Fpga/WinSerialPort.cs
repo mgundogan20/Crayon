@@ -7,7 +7,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 
-public sealed class WinSerialPort : IDisposable
+public sealed class WinSerialPort : IBoardLink
 {
     const uint GenericRead = 0x80000000, GenericWrite = 0x40000000, OpenExisting = 3;
     const uint PurgeTxClear = 0x0004, PurgeRxClear = 0x0008;
@@ -47,6 +47,7 @@ public sealed class WinSerialPort : IDisposable
     IntPtr handle = InvalidHandle;
     int readTimeoutMs = -1;
     public string Name { get; }
+    public string Kind => "COM port (16 ms USB latency; install the FTDI driver for D2XX)";
 
     public WinSerialPort(string name, int baud)
     {

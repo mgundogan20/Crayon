@@ -65,6 +65,8 @@ public partial class RTTraversalDemo : MonoBehaviour
         public bool shadowRays = true;
         [Tooltip("Add one sample per frame and show the image as it converges.")]
         public bool progressive = true;
+        [Tooltip("Trace on every CPU thread (Parallel.For), or on one thread like a plain software renderer.")]
+        public bool multithreaded = true;
         public ViewMode viewMode = ViewMode.PathTraced;
         [Tooltip("Distance shown as black in Depth view.")]
         [Min(0.1f)] public float maxDepth = 15f;
@@ -104,10 +106,20 @@ public partial class RTTraversalDemo : MonoBehaviour
     bool fakeMatched;
     Color[] fakeSum;                   // float average (own settings)
     int[] fakeByteSum;                 // 8-bit sums, averaged like the FPGA (matched settings)
-    Color32[] fakePixels;
-    double fakeComputeMs;              // CPU time spent on the current view so far
+    bool fakeHasImage;                 // fakeTex holds a rendered image (possibly of a previous view)
+    double fakeComputeMs;              // wall clock spent tracing the current view's samples so far
+    double fakeSampleMs = -1;          // wall clock of the latest sample (also from views since left)
+    double fakeResolveMs;              // wall clock to average the samples into the final 8-bit image
     double fakeFrameMs = -1;           // full-frame time: measured, or projected from the samples done
     Texture2D fakeTex;
+    System.Threading.Tasks.Task<FakeJob> fakeTask;   // samples being traced on worker threads
+
+    sealed class FakeJob
+    {
+        public int view, samples;
+        public double traceMs, resolveMs;
+        public Color32[] pixels;
+    }
     bool FakeComplete => fakeSamples >= fakeTarget;
 
     // ---------------------------------------------------------------- FPGA
@@ -193,6 +205,7 @@ public partial class RTTraversalDemo : MonoBehaviour
         if (camControl != null) camControl.enabled = !menuOpen;
         PollBoard();
         PollSimulation();
+        if (fakeTask != null && fakeTask.IsCompleted) FinishFakeJob();
         if (menuOpen) return;   // nothing renders behind the menu
 
         if (rtCam.transform.hasChanged || Screen.width != lastScreenW || Screen.height != lastScreenH)
@@ -200,16 +213,14 @@ public partial class RTTraversalDemo : MonoBehaviour
         if (viewDirty) StartView();
         if (scene == null) return;
 
-        // FakePGA: one sample per frame (progressive), or the whole image at once
-        if (fakeView == viewVersion && !FakeComplete)
-        {
-            if (settings.progressive) RenderFakeSample();
-            else while (!FakeComplete) RenderFakeSample();
-            if (FakeComplete) UpdateDifference();
-        }
+        // FakePGA on worker threads: one sample per job (progressive), or the whole image at once.
+        // The UI keeps running meanwhile, so neither renderer waits on the other.
+        if (fakeTask == null && fakeView == viewVersion && !FakeComplete && settings.viewMode == ViewMode.PathTraced)
+            StartFakeJob();
 
-        // FPGA board: render the newest view as soon as the board is free
-        if (settings.fpgaSource == FpgaSource.Board && fpgaWanted && !board.Busy &&
+        // FPGA board: send every new view at once. The board client renders the newest one as soon
+        // as it finishes the current frame, without waiting for Unity's next frame.
+        if (settings.fpgaSource == FpgaSource.Board && fpgaWanted &&
             (board.Connected || Time.unscaledTime >= nextBoardRetry))
             SubmitFpga();
     }
@@ -359,12 +370,13 @@ public partial class RTTraversalDemo : MonoBehaviour
     void RestartFake()
     {
         fakeCam = CameraAt(fakeW, fakeH);
+        Texture2D before = fakeTex;
         EnsureTexture(ref fakeTex, fakeW, fakeH);
+        if (fakeTex != before) fakeHasImage = false;   // new size: nothing to show until the first sample
         fakeView = viewVersion;
         fakeSamples = 0;
         fakeComputeMs = 0;
         int n = fakeW * fakeH;
-        fakePixels = new Color32[n];
         if (settings.viewMode != ViewMode.PathTraced)
         {
             fakeTarget = 1;
@@ -373,6 +385,7 @@ public partial class RTTraversalDemo : MonoBehaviour
             fakeComputeMs = sw.Elapsed.TotalMilliseconds;
             fakeSamples = 1;
             fakeFrameMs = fakeComputeMs;
+            fakeHasImage = true;
             return;
         }
         fakeTarget = Mathf.Max(1, FakeTargetSamples);
@@ -380,58 +393,110 @@ public partial class RTTraversalDemo : MonoBehaviour
         else fakeSum = new Color[n];
     }
 
-    // One sample per pixel on all cores: FakePGACore.TracePixel with seed + sample index
-    void RenderFakeSample()
+    // Traces the next sample(s) on worker threads: FakePGACore.TracePixel with seed + sample index on
+    // every pixel, then averages all samples so far into the 8-bit image. Everything the job uses is
+    // captured here, so a view change while it runs only makes its result stale.
+    void StartFakeJob()
     {
-        uint seed = settings.seed + (uint)fakeSamples;
+        int count = settings.progressive ? 1 : fakeTarget - fakeSamples;
+        uint firstSeed = settings.seed + (uint)fakeSamples;
+        int before = fakeSamples;
         int bounces = FakeBounces;
         bool shadows = FakeShadows;
         RtCamera c = fakeCam;
         RtScene s = scene;
-        int w = fakeW;
+        int w = fakeW, n = fakeW * fakeH;
         bool matched = fakeMatched;
         int[] bytes = fakeByteSum;
         Color[] sums = fakeSum;
-
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        System.Threading.Tasks.Parallel.For(0, fakeW * fakeH, i =>
+        int view = fakeView;
+        // One thread: the same work, run as a plain loop over the pixels
+        var options = new System.Threading.Tasks.ParallelOptions
         {
-            RayVector3 col = FakePGACore.TracePixel(c, s, bounces, shadows, i % w, i / w, seed);
+            MaxDegreeOfParallelism = settings.multithreaded ? -1 : 1,
+        };
+
+        fakeTask = System.Threading.Tasks.Task.Run(() =>
+        {
+            var job = new FakeJob { view = view, samples = count };
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int k = 0; k < count; k++)
+            {
+                uint seed = firstSeed + (uint)k;
+                System.Threading.Tasks.Parallel.For(0, n, options, i =>
+                {
+                    RayVector3 col = FakePGACore.TracePixel(c, s, bounces, shadows, i % w, i / w, seed);
+                    if (matched)
+                    {
+                        // Each sample rounded to 8 bits, as one FPGA pass stores it
+                        bytes[3 * i] += FakePGACore.ToByte(col.x);
+                        bytes[3 * i + 1] += FakePGACore.ToByte(col.y);
+                        bytes[3 * i + 2] += FakePGACore.ToByte(col.z);
+                    }
+                    else
+                    {
+                        sums[i] += new Color(col.x, col.y, col.z, 1f);
+                    }
+                });
+            }
+            job.traceMs = sw.Elapsed.TotalMilliseconds;
+
+            sw.Restart();
+            int total = before + count;
+            var pixels = new Color32[n];
             if (matched)
             {
-                // Each sample rounded to 8 bits, as one FPGA pass stores it
-                bytes[3 * i] += FakePGACore.ToByte(col.x);
-                bytes[3 * i + 1] += FakePGACore.ToByte(col.y);
-                bytes[3 * i + 2] += FakePGACore.ToByte(col.z);
+                // Rounded average of the 8-bit samples, exactly what the FPGA's frame accumulator returns
+                for (int i = 0; i < n; i++)
+                    pixels[i] = new Color32((byte)((bytes[3 * i] + total / 2) / total), (byte)((bytes[3 * i + 1] + total / 2) / total),
+                                            (byte)((bytes[3 * i + 2] + total / 2) / total), 255);
             }
             else
             {
-                sums[i] += new Color(col.x, col.y, col.z, 1f);
+                float inv = 1f / total;
+                for (int i = 0; i < n; i++)
+                {
+                    Color a = sums[i] * inv;
+                    pixels[i] = new Color32(FakePGACore.ToByte(a.r), FakePGACore.ToByte(a.g), FakePGACore.ToByte(a.b), 255);
+                }
             }
+            job.resolveMs = sw.Elapsed.TotalMilliseconds;
+            job.pixels = pixels;
+            return job;
         });
-        fakeComputeMs += sw.Elapsed.TotalMilliseconds;
-        fakeSamples++;
-        fakeFrameMs = fakeComputeMs / fakeSamples * fakeTarget;
+    }
 
-        int n = fakeSamples;
-        if (matched)
+    void FinishFakeJob()
+    {
+        System.Threading.Tasks.Task<FakeJob> task = fakeTask;
+        fakeTask = null;
+        if (task.IsFaulted)
         {
-            // Rounded average of the 8-bit samples, exactly what the FPGA's frame accumulator returns
-            for (int i = 0; i < fakePixels.Length; i++)
-                fakePixels[i] = new Color32((byte)((bytes[3 * i] + n / 2) / n), (byte)((bytes[3 * i + 1] + n / 2) / n),
-                                            (byte)((bytes[3 * i + 2] + n / 2) / n), 255);
+            Debug.LogException(task.Exception);
+            return;
         }
-        else
+        FakeJob job = task.Result;
+        if (settings.viewMode != ViewMode.PathTraced) return;   // switched to a diagnostic view meanwhile
+        fakeSampleMs = job.traceMs / job.samples;
+        fakeResolveMs = job.resolveMs;
+        if (job.view == fakeView)
         {
-            float inv = 1f / n;
-            for (int i = 0; i < fakePixels.Length; i++)
-            {
-                Color a = sums[i] * inv;
-                fakePixels[i] = new Color32(FakePGACore.ToByte(a.r), FakePGACore.ToByte(a.g), FakePGACore.ToByte(a.b), 255);
-            }
+            fakeSamples += job.samples;
+            fakeComputeMs += job.traceMs;
         }
-        fakeTex.SetPixels32(fakePixels);
-        fakeTex.Apply();
+        // Projected until every sample is in: per-sample time x samples, plus one final average
+        fakeFrameMs = (fakeSamples > 0 ? fakeComputeMs / fakeSamples : fakeSampleMs) * fakeTarget + fakeResolveMs;
+
+        // A job for a view the camera has since left is still the latest image: show it (as the FPGA
+        // keeps its last frame) but do not count it toward the new view
+        if (fakeTex != null && job.pixels.Length == fakeTex.width * fakeTex.height &&
+            (job.view == fakeView || fakeSamples == 0))
+        {
+            fakeTex.SetPixels32(job.pixels);
+            fakeTex.Apply();
+            fakeHasImage = true;
+        }
+        if (job.view == fakeView && FakeComplete) UpdateDifference();
     }
 
     // Material colors, normals, depth, or BVH cost from FakePGA's own primary rays

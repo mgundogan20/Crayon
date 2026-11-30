@@ -8,6 +8,7 @@
 // the board is busy, only the newest is rendered.
 // Keep this file free of UnityEngine.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 
@@ -31,7 +32,8 @@ public sealed class FpgaBoardClient : IDisposable
         public byte[] rgb;           // width * height * {R, G, B}, pixel index y * width + x; null on error
         public int width, height, samples;
         public long cycles;          // accelerator clock cycles of the render (all samples)
-        public double roundTripMs;   // render command to last frame byte, including USB transfers
+        public double roundTripMs;   // wall clock from sending the render command to the last frame byte in
+                                     // PC memory: the frame time including all USB communication
         public double uploadMs;      // scene upload and light-list build, 0 when the scene was already loaded
         public bool stackOverflow;
         public string error;
@@ -49,15 +51,17 @@ public sealed class FpgaBoardClient : IDisposable
     bool connectRequested = true;
     string wantedPort;               // null: auto-detect
 
-    WinSerialPort port;
+    IBoardLink port;
     long loadedSceneVersion = -1;
 
     volatile int phase;
     volatile string portName;
+    volatile string linkKind;
     volatile string message = "Looking for the board...";
 
     public Phase CurrentPhase => (Phase)phase;
     public string PortName => portName;              // null while not connected
+    public string LinkKind => linkKind;              // FTDI D2XX (fast) or plain COM port
     public bool Connected => portName != null;
     public int Baud => baud;                          // of the connected board
     public double ClockHz => Volatile.Read(ref clockHz); // core clock of the build on the connected board
@@ -165,22 +169,30 @@ public sealed class FpgaBoardClient : IDisposable
         phase = (int)Phase.Searching;
         try
         {
+            message = "Looking for the board...";
+            // FTDI D2XX first (1 ms USB latency); a chosen port must match the device's COM number
+            List<string> ftdi = FtdiLink.ListDevices();
+            foreach (string serial in ftdi)
+            {
+                if (quit) return;
+                if (Probe(serial, baud => new FtdiLink(serial, baud), out _, wanted)) return;
+            }
+            // Plain COM ports: no FTDI library, or the board is behind another USB-serial chip
             if (wanted != null)
             {
-                if (!Probe(wanted, out string why))
+                if (!Probe(wanted, baud => new WinSerialPort(wanted, baud), out string why))
                     message = $"No answer on {wanted}: {why}";
                 return;
             }
-            message = "Looking for the board...";
             var ports = WinSerialPort.ListPorts();
             foreach (var p in ports)
             {
                 if (quit) return;
                 // Bluetooth links can take seconds to time out and are never the board
                 if (WinSerialPort.IsBluetooth(p.Value)) continue;
-                if (Probe(p.Key, out _)) return;
+                if (Probe(p.Key, baud => new WinSerialPort(p.Key, baud), out _)) return;
             }
-            message = ports.Count == 0
+            message = ports.Count == 0 && ftdi.Count == 0
                 ? "No serial ports. Plug in the board's USB cable (PROG/UART port) and switch it on."
                 : "No board answered. Is it on and programmed? Try pressing BTNC (reset), then Reconnect.";
         }
@@ -193,23 +205,31 @@ public sealed class FpgaBoardClient : IDisposable
     // Opens a port and asks for the status at each build's baud, fastest first; keeps the port if
     // the board answers. Fastest first is deliberate: a fast probe reaches a slower UART as at most
     // a byte or two of noise, which cannot form a command, while the reverse can.
-    bool Probe(string name, out string why)
+    // requiredName: only accept the link if it is this COM port (null: any)
+    bool Probe(string label, Func<int, IBoardLink> open, out string why, string requiredName = null)
     {
         why = null;
         foreach (var build in FpgaProtocol.Builds)
         {
-            WinSerialPort candidate = null;
+            IBoardLink candidate = null;
             try
             {
-                candidate = new WinSerialPort(name, build.baud);
+                candidate = open(build.baud);
+                if (requiredName != null && !string.Equals(candidate.Name, requiredName, StringComparison.OrdinalIgnoreCase))
+                {
+                    candidate.Dispose();
+                    why = $"{label} is not {requiredName}";
+                    return false;
+                }
                 candidate.Write(new[] { FpgaProtocol.Sync, FpgaProtocol.CmdStatus });
                 candidate.Read(5, 400);
                 port = candidate;
-                portName = name;
+                portName = candidate.Name;
+                linkKind = candidate.Kind;
                 baud = build.baud;
                 Volatile.Write(ref clockHz, build.clockHz);
                 loadedSceneVersion = -1;   // unknown scene on the board: upload before the first render
-                message = $"Connected on {name}";
+                message = $"Connected on {candidate.Name}";
                 return true;
             }
             catch (Exception ex)
@@ -231,6 +251,7 @@ public sealed class FpgaBoardClient : IDisposable
         port?.Dispose();
         port = null;
         portName = null;
+        linkKind = null;
     }
 
     byte ReadStatus(out long cycles)

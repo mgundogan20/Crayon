@@ -81,7 +81,17 @@ public partial class RTTraversalDemo
         return $"{ms:0.00} ms";
     }
 
+    // Render time on the chip alone (cycle count at the build's clock)
     double FpgaChipMs => lastFpga != null && lastFpga.cycles > 0 ? lastFpga.cycles * 1e3 / board.ClockHz : -1;
+
+    // The FPGA's frame time as the demo experiences it, measured like FakePGA's: wall clock from
+    // sending the camera to having the finished image in PC memory, so it includes all USB traffic
+    // (render command, status polls, frame readback). The RTL simulation has no link: chip time.
+    double FpgaFrameMs => lastFpga == null ? -1 : lastFpga.roundTripMs > 0 ? lastFpga.roundTripMs : FpgaChipMs;
+
+    int FakeThreads => settings.multithreaded ? SystemInfo.processorCount : 1;
+
+    double FakeFrameMs => fakeFrameMs >= 0 && (fakeSamples > 0 || fakeSampleMs > 0) ? fakeFrameMs : -1;
 
     // ---------------------------------------------------------------- OnGUI
 
@@ -187,7 +197,7 @@ public partial class RTTraversalDemo
     // Image (or placeholder) with a caption underneath
     void DrawFrame(Rect area, bool fpga)
     {
-        Texture2D tex = fpga ? (fpgaHasFrame ? fpgaTex : null) : fakeTex;
+        Texture2D tex = fpga ? (fpgaHasFrame ? fpgaTex : null) : (fakeHasImage ? fakeTex : null);
         Rect imageArea = new Rect(area.x, area.y, area.width, area.height - CaptionHeight);
         float aspect = tex != null ? (float)tex.width / tex.height : imageArea.width / Mathf.Max(1f, imageArea.height);
         Rect r = Fit(imageArea, aspect);
@@ -215,9 +225,12 @@ public partial class RTTraversalDemo
         string text = $"Figure 1. {name}";
         if (lastFpga != null && lastFpga.cycles > 0)
         {
-            text += $", {lastFpga.width}x{lastFpga.height}, {lastFpga.samples} spp: {Ms(FpgaChipMs)} per frame " +
-                    $"({lastFpga.cycles:N0} cycles at {board.ClockHz / 1e6:0} MHz)";
-            if (settings.fpgaSource == FpgaSource.Board) text += $", {Ms(lastFpga.roundTripMs)} including USB";
+            text += $", {lastFpga.width}x{lastFpga.height}, {lastFpga.samples} spp: {Ms(FpgaFrameMs)} per frame";
+            if (lastFpga.roundTripMs > 0)
+                text += $" including USB ({Ms(FpgaChipMs)} rendering on the chip at {board.ClockHz / 1e6:0} MHz, " +
+                        $"{Ms(lastFpga.roundTripMs - FpgaChipMs)} sending the camera and reading the frame back)";
+            else
+                text += $" on the chip ({lastFpga.cycles:N0} cycles at {board.ClockHz / 1e6:0} MHz, no USB in simulation)";
         }
         text += ".";
         if (hasFrame && fpgaProblem != null) text += " Board problem: " + fpgaProblem;
@@ -226,11 +239,13 @@ public partial class RTTraversalDemo
 
     string FakeCaption()
     {
-        string text = $"Figure 2. FakePGA software (C#, {SystemInfo.processorCount} threads)";
-        if (fakeFrameMs >= 0 && fakeSamples > 0)
+        string text = $"Figure 2. FakePGA software (C#, {(FakeThreads == 1 ? "1 thread" : FakeThreads + " threads")})";
+        if (FakeFrameMs >= 0)
         {
             if (settings.viewMode == ViewMode.PathTraced)
-                text += $", {fakeW}x{fakeH}, {fakeTarget} spp: {(FakeComplete ? "" : "~")}{Ms(fakeFrameMs)} per frame";
+                text += $", {fakeW}x{fakeH}, {fakeTarget} spp: {(FakeComplete ? "" : "~")}{Ms(fakeFrameMs)} per frame " +
+                        $"({Ms(fakeSamples > 0 ? fakeComputeMs / fakeSamples : fakeSampleMs)} per sample, " +
+                        "wall clock to the finished image)";
             else
                 text += $", {fakeW}x{fakeH}, {ViewNames[(int)settings.viewMode].ToLower()} view";
         }
@@ -336,8 +351,8 @@ public partial class RTTraversalDemo
         float x = pad + 120f, w = vw - x - buttonsW - 2 * pad;
         var line = new GUIStyle(DemoStyle.Body) { wordWrap = false, clipping = TextClipping.Clip };
         GUI.Label(new Rect(x, 12, w, 22),
-                  $"FPGA: <b>{Ms(FpgaChipMs)}</b>     FakePGA: <b>{Ms(fakeFrameMs >= 0 && fakeSamples > 0 ? fakeFrameMs : -1)}</b>" +
-                  $"     Speedup: <b>{SpeedupText()}</b>", line);
+                  $"FPGA (incl. USB): <b>{Ms(FpgaFrameMs)}</b>     FakePGA (CPU, {(FakeThreads == 1 ? "1 thread" : FakeThreads + " threads")}): <b>{Ms(FakeFrameMs)}</b>" +
+                  $"     Speedup: <b>{SpeedupText()}</b>     <color=#8a93a6>per frame, wall clock</color>", line);
         var small = new GUIStyle(DemoStyle.Small) { wordWrap = false, clipping = TextClipping.Clip };
         GUI.Label(new Rect(x, 36, w, 20), $"{BoardStatusText()}     {SceneInfoText()}", small);
 
@@ -360,7 +375,8 @@ public partial class RTTraversalDemo
     {
         if (settings.fpgaSource == FpgaSource.RtlSimulation)
             return SimulationRunning ? $"RTL simulation running ({SimulationSeconds:0} s)" : "Source: RTL simulation (Verilator)";
-        if (board.Connected) return $"Board: connected on {board.PortName}, {board.ClockHz / 1e6:0} MHz, {board.Baud / 1e6:0} Mbaud";
+        if (board.Connected)
+            return $"Board: connected on {board.PortName} via {board.LinkKind}, {board.ClockHz / 1e6:0} MHz, {board.Baud / 1e6:0} Mbaud";
         if (board.CurrentPhase == FpgaBoardClient.Phase.Searching) return "Board: searching...";
         return "Board: not connected";
     }
@@ -375,12 +391,13 @@ public partial class RTTraversalDemo
     // FPGA vs CPU time for the same frame (only meaningful with matching settings)
     string SpeedupText()
     {
-        double fpgaMs = FpgaChipMs;
+        // Both sides measured the same way: wall clock per finished frame, communication included
+        double fpgaMs = FpgaFrameMs, fakeMs = FakeFrameMs;
         bool sameWork = lastFpga != null && settings.matchFpga && settings.viewMode == ViewMode.PathTraced &&
                         lastFpga.width == fakeW && lastFpga.height == fakeH && lastFpga.samples == fakeTarget;
         if (!settings.matchFpga) return "n/a (different settings)";
-        if (!(fpgaMs > 0 && fakeFrameMs > 0 && sameWork)) return "-";
-        double ratio = fakeFrameMs / fpgaMs;
+        if (!(fpgaMs > 0 && fakeMs > 0 && sameWork)) return "-";
+        double ratio = fakeMs / fpgaMs;
         if (ratio >= 1) return (ratio >= 10 ? $"{ratio:0}x" : $"{ratio:0.0}x") + " (FPGA faster)";
         return (1 / ratio >= 10 ? $"{1 / ratio:0}x" : $"{1 / ratio:0.0}x") + " (CPU faster)";
     }
@@ -580,6 +597,12 @@ public partial class RTTraversalDemo
             RowLabel("Shadow rays", settings.shadowRays ? "on" : "off");
             settings.shadowRays = OnOff(settings.shadowRays);
         }
+
+        GUILayout.Label("CPU", DemoStyle.Section);
+        RowLabel("Threads", FakeThreads.ToString());
+        int threads = GUILayout.SelectionGrid(settings.multithreaded ? 0 : 1,
+                                              new[] { $"All ({SystemInfo.processorCount})", "Single" }, 2, DemoStyle.Option);
+        if (threads != (settings.multithreaded ? 0 : 1)) { settings.multithreaded = threads == 0; ApplySettings(); }
 
         GUILayout.Label("Display", DemoStyle.Section);
         RowLabel("Progressive", "");
