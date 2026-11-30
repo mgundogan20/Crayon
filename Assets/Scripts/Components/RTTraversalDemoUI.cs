@@ -49,7 +49,9 @@ public partial class RTTraversalDemo
 
     // ---------------------------------------------------------------- layout helpers
 
-    static float UiScale() => Mathf.Clamp(Mathf.Min(Screen.height / 1080f, Screen.width / 1600f), 0.5f, 3f);
+    // UI is laid out for an 800 px tall, 1280 px wide virtual screen and scaled to fit, so text
+    // stays readable in a small Game view
+    static float UiScale() => Mathf.Clamp(Mathf.Min(Screen.height / 800f, Screen.width / 1280f), 0.75f, 3f);
 
     // Where the image is drawn, in screen pixels (the renderers match its aspect ratio)
     Rect ImageAreaPixels()
@@ -400,11 +402,12 @@ public partial class RTTraversalDemo
     void DrawMenu()
     {
         GUI.DrawTexture(new Rect(0, 0, vw, vh), DemoStyle.OverlayTex);
-        float margin = 36f;
-        Rect panel = new Rect(margin, margin, vw - 2 * margin, vh - 2 * margin);
+        // Centered panel with a maximum size, so it doesn't stretch across wide windows
+        float pw = Mathf.Min(vw - 40f, 1240f), ph = Mathf.Min(vh - 40f, 700f);
+        Rect panel = new Rect((vw - pw) / 2f, (vh - ph) / 2f, pw, ph);
         GUI.Box(panel, GUIContent.none, DemoStyle.Panel_);
 
-        GUI.Label(new Rect(panel.x + 30, panel.y + 22, 900, 32), "Crayon: FPGA ray tracing", DemoStyle.Title);
+        GUI.Label(new Rect(panel.x + 30, panel.y + 20, 900, 32), "Crayon: FPGA ray tracing", DemoStyle.Title);
 
         // Footer
         float footerY = panel.yMax - 66;
@@ -418,7 +421,7 @@ public partial class RTTraversalDemo
             Application.Quit();
 
         // Four columns
-        float top = panel.y + 70, bottom = footerY - 22, gap = 14f;
+        float top = panel.y + 66, bottom = footerY - 20, gap = 12f;
         float colW = (panel.width - 60 - 3 * gap) / 4f;
         for (int i = 0; i < 4; i++)
         {
@@ -595,7 +598,7 @@ public partial class RTTraversalDemo
     void Row(string key, string value)
     {
         GUILayout.BeginHorizontal();
-        GUILayout.Label(key, DemoStyle.Small, GUILayout.Width(120));
+        GUILayout.Label(key, DemoStyle.Small, GUILayout.Width(110));
         GUILayout.Label(value, DemoStyle.Body);
         GUILayout.EndHorizontal();
     }
