@@ -37,7 +37,16 @@ public static class FpgaProtocol
     public const int MaxBounces = 7;
     public const int MaxSamples = 256;     // samples per pixel, summed on the chip (16-bit sums)
     public const float MaxCoordinate = 16f; // keep geometry well inside Q16.16 range
-    public const double ClockHz = 75e6;     // core clock (top.v CLK_HZ): converts cycle counts to time
+
+    // The bitstreams in FPGA/bitstream/ and their UART baud and core clock (vivadoSynth.tcl --baud,
+    // --clk_hz). The host finds the board by trying each baud, fastest first; the baud that answers
+    // tells which build is on the board, and so the clock that converts cycle counts to time.
+    // top.bit is board-tested; top_96MHz.bit met timing but has not been run on a board yet.
+    public static readonly (int baud, double clockHz, string bitstream)[] Builds =
+    {
+        (12_000_000, 96e6, "top_96MHz.bit"),
+        (3_000_000, 75e6, "top.bit"),
+    };
 
     // Null when the scene and render settings fit the FPGA, otherwise what does not fit
     public static string CheckLimits(RtScene scene, in RtCamera cam, int bounces, int samples = 1)

@@ -24,13 +24,14 @@ public partial class RTTraversalDemo
     static readonly int[] FakeSampleChoices = { 1, 4, 16, 64, 256, 1024 };
     static readonly string[] ViewNames = { "Path traced", "Materials", "Normals", "Depth", "BVH cost" };
 
-    // What the accelerator in FPGA/bitstream/top.bit is (see BUILD_INFO.txt and top.v)
+    // What the accelerator in FPGA/bitstream/ is (see the BUILD_INFO files and top.v). The clock and
+    // link rows show the build detected on the board (FpgaProtocol.Builds).
     static readonly string[,] AcceleratorInfo =
     {
         { "Board", "Digilent Nexys A7-100T" },
         { "FPGA", "Xilinx Artix-7 XC7A100T" },
-        { "Core clock", "75 MHz" },
-        { "Host link", "USB-UART, 3 Mbaud" },
+        { "Core clock", "" },
+        { "Host link", "" },
         { "Rays in flight", "32" },
         { "BVH traversal", "2 box tests + 1 triangle test per clock" },
         { "Traversal stack", "32 entries per ray" },
@@ -80,7 +81,7 @@ public partial class RTTraversalDemo
         return $"{ms:0.00} ms";
     }
 
-    double FpgaChipMs => lastFpga != null && lastFpga.cycles > 0 ? lastFpga.cycles * 1e3 / FpgaProtocol.ClockHz : -1;
+    double FpgaChipMs => lastFpga != null && lastFpga.cycles > 0 ? lastFpga.cycles * 1e3 / board.ClockHz : -1;
 
     // ---------------------------------------------------------------- OnGUI
 
@@ -215,7 +216,7 @@ public partial class RTTraversalDemo
         if (lastFpga != null && lastFpga.cycles > 0)
         {
             text += $", {lastFpga.width}x{lastFpga.height}, {lastFpga.samples} spp: {Ms(FpgaChipMs)} per frame " +
-                    $"({lastFpga.cycles:N0} cycles at {FpgaProtocol.ClockHz / 1e6:0} MHz)";
+                    $"({lastFpga.cycles:N0} cycles at {board.ClockHz / 1e6:0} MHz)";
             if (settings.fpgaSource == FpgaSource.Board) text += $", {Ms(lastFpga.roundTripMs)} including USB";
         }
         text += ".";
@@ -359,7 +360,7 @@ public partial class RTTraversalDemo
     {
         if (settings.fpgaSource == FpgaSource.RtlSimulation)
             return SimulationRunning ? $"RTL simulation running ({SimulationSeconds:0} s)" : "Source: RTL simulation (Verilator)";
-        if (board.Connected) return $"Board: connected on {board.PortName}, {FpgaProtocol.ClockHz / 1e6:0} MHz";
+        if (board.Connected) return $"Board: connected on {board.PortName}, {board.ClockHz / 1e6:0} MHz, {board.Baud / 1e6:0} Mbaud";
         if (board.CurrentPhase == FpgaBoardClient.Phase.Searching) return "Board: searching...";
         return "Board: not connected";
     }
@@ -594,7 +595,14 @@ public partial class RTTraversalDemo
     {
         ColumnHeader("Accelerator");
         for (int i = 0; i < AcceleratorInfo.GetLength(0); i++)
-            Row(AcceleratorInfo[i, 0], AcceleratorInfo[i, 1]);
+        {
+            string value = AcceleratorInfo[i, 1];
+            if (AcceleratorInfo[i, 0] == "Core clock")
+                value = board.Connected ? $"{board.ClockHz / 1e6:0} MHz" : "75 or 96 MHz (by bitstream)";
+            else if (AcceleratorInfo[i, 0] == "Host link")
+                value = board.Connected ? $"USB-UART, {board.Baud / 1e6:0} Mbaud" : "USB-UART, 3 or 12 Mbaud";
+            Row(AcceleratorInfo[i, 0], value);
+        }
     }
 
     // ---------------------------------------------------------------- small widgets

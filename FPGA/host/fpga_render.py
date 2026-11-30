@@ -67,11 +67,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scene", help="scene stream: load command followed by a render command")
     parser.add_argument("--port", default="COM5")
-    parser.add_argument("--baud", type=int, default=3_000_000)
+    parser.add_argument("--baud", type=int, default=3_000_000,
+                        help="UART baud of the bitstream: 3000000 for top.bit, 12000000 for top_96MHz.bit")
     parser.add_argument("--out", default=None, help="PPM path (default: fpga.ppm next to the scene file)")
     parser.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for the load and the render")
     parser.add_argument("--clock-mhz", type=float, default=75.0,
-                        help="core clock of the bitstream (top.v CLK_HZ), to convert cycles to time")
+                        help="core clock of the bitstream: 75 for top.bit, 96 for top_96MHz.bit")
     args = parser.parse_args()
 
     stream = open(args.scene, "rb").read()

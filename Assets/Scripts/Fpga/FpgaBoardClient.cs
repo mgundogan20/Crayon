@@ -13,7 +13,8 @@ using System.Threading;
 
 public sealed class FpgaBoardClient : IDisposable
 {
-    public const int Baud = 3_000_000;
+    volatile int baud = FpgaProtocol.Builds[0].baud;
+    double clockHz = FpgaProtocol.Builds[0].clockHz;
 
     public sealed class Request
     {
@@ -58,6 +59,8 @@ public sealed class FpgaBoardClient : IDisposable
     public Phase CurrentPhase => (Phase)phase;
     public string PortName => portName;              // null while not connected
     public bool Connected => portName != null;
+    public int Baud => baud;                          // of the connected board
+    public double ClockHz => Volatile.Read(ref clockHz); // core clock of the build on the connected board
     public string Message => message;                 // human-readable connection state
     public bool Busy { get { lock (gate) return pending != null || phase != (int)Phase.Idle; } }
 
@@ -187,28 +190,40 @@ public sealed class FpgaBoardClient : IDisposable
         }
     }
 
-    // Opens a port and asks for the status; keeps the port if the board answers
+    // Opens a port and asks for the status at each build's baud, fastest first; keeps the port if
+    // the board answers. Fastest first is deliberate: a fast probe reaches a slower UART as at most
+    // a byte or two of noise, which cannot form a command, while the reverse can.
     bool Probe(string name, out string why)
     {
-        WinSerialPort candidate = null;
-        try
+        why = null;
+        foreach (var build in FpgaProtocol.Builds)
         {
-            candidate = new WinSerialPort(name, Baud);
-            candidate.Write(new[] { FpgaProtocol.Sync, FpgaProtocol.CmdStatus });
-            candidate.Read(5, 400);
-            port = candidate;
-            portName = name;
-            loadedSceneVersion = -1;   // unknown scene on the board: upload before the first render
-            message = $"Connected on {name}";
-            why = null;
-            return true;
+            WinSerialPort candidate = null;
+            try
+            {
+                candidate = new WinSerialPort(name, build.baud);
+                candidate.Write(new[] { FpgaProtocol.Sync, FpgaProtocol.CmdStatus });
+                candidate.Read(5, 400);
+                port = candidate;
+                portName = name;
+                baud = build.baud;
+                Volatile.Write(ref clockHz, build.clockHz);
+                loadedSceneVersion = -1;   // unknown scene on the board: upload before the first render
+                message = $"Connected on {name}";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                candidate?.Dispose();
+                if (!(ex is TimeoutException))
+                {
+                    why = ex.Message;      // the port itself failed: no point trying other bauds
+                    return false;
+                }
+                why = "the port opened but nothing answered";
+            }
         }
-        catch (Exception ex)
-        {
-            candidate?.Dispose();
-            why = ex is TimeoutException ? "the port opened but nothing answered" : ex.Message;
-            return false;
-        }
+        return false;
     }
 
     void ClosePort()

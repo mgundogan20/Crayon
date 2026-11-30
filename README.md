@@ -132,7 +132,9 @@ To build your own after changing the RTL:
 vivado -mode batch -source FPGA/vivadoSynth.tcl
 ```
 
-This synthesizes, places, routes, and writes `FPGA/output/top.bit`, timing, power, and utilization reports, and a routed checkpoint. `FPGA/output/` is git-ignored scratch, overwritten by every build; add `-tclargs --output_dir <path>` to choose another folder. It takes about 15 minutes; check `post_impl_timing.rpt` for "All user specified timing constraints are met". To update the committed bitstream with your build, run `python FPGA/bitstream_info.py publish`. It refuses builds that miss timing, and rewrites `BUILD_INFO.txt`; commit both files afterwards.
+This synthesizes, places, routes, and writes `FPGA/output/top.bit`, timing, power, and utilization reports, and a routed checkpoint. `FPGA/output/` is git-ignored scratch, overwritten by every build; add `-tclargs --output_dir <path>` to choose another folder, and `--clk_hz <Hz> --baud <rate>` to override `top.v`'s clock and UART baud (the clock must be a whole multiple of the baud). It takes about 15 minutes; check `post_impl_timing.rpt` for "All user specified timing constraints are met". To update the committed bitstream with your build, run `python FPGA/bitstream_info.py publish`. It refuses builds that miss timing, and rewrites `BUILD_INFO.txt`; commit both files afterwards. `--from <build folder> --name <name>` publishes another build as `FPGA/bitstream/<name>.bit` with its own `<name>.BUILD_INFO.txt`.
+
+A second, faster bitstream is committed as **`FPGA/bitstream/top_96MHz.bit`**: 96 MHz core clock and a 12 Mbaud UART (the board's USB-UART maximum; 96 MHz is the fastest MMCM clock that divides 12 Mbaud exactly), built with `--clk_hz 96000000 --baud 12000000`. It meets timing with almost no margin (WNS +0.005 ns) and **has not been tested on a board yet**; `top.bit` (75 MHz, 3 Mbaud) is the tested build. Program it with `vivado -mode batch -source FPGA/vivadoBitstream.tcl -tclargs --bitstream FPGA/bitstream/top_96MHz.bit`. The Unity demo finds either build on its own (it tries 12 Mbaud, then 3 Mbaud); for `fpga_render.py` pass `--baud 12000000 --clock-mhz 96`.
 
 Synthesis keeps the module hierarchy (`-flatten_hierarchy none`, set in `FPGA/synth_options.tcl`). With Vivado's default, its optimizations across module boundaries miscompiled the traversal engine: RTL simulation passed, but on the board about 30% of primary hits were lost. After changing the traversal engine or the synthesis options, run the netlist check (`run_netlist_replay.ps1`, see [Verification](#verification)) before trusting a build.
 
@@ -214,7 +216,7 @@ Built-in scenes:
 
 | Parameter | Value |
 | --- | --- |
-| Clock, UART | 75 MHz core clock (an MMCM from the board's 100 MHz oscillator; `CLK_HZ` in `top.v`); USB-UART 3,000,000 baud, 8N1 |
+| Clock, UART | 75 MHz core clock (an MMCM from the board's 100 MHz oscillator; `CLK_HZ` in `top.v`); USB-UART 3,000,000 baud, 8N1. `top_96MHz.bit`: 96 MHz, 12,000,000 baud |
 | Number format | signed Q16.16 (Q10.22 inside the triangle test); colors written as 8-bit RGB, clamped to [0, 1] |
 | Parallelism | 32 rays in flight; each clock: 2 box tests, 1 triangle test, 1 stack pop, 1 shading job |
 | Traversal stack | 32 entries per ray (status bit 3 reports an overflow) |
