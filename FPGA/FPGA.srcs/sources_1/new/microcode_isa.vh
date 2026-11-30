@@ -16,7 +16,8 @@ localparam integer REGISTER_COUNT      = 16;
 localparam integer FLAG_COUNT          = 8;
 localparam integer CONSTANT_COUNT      = 32;
 localparam integer RECORD_BUFFER_WORDS = 32;
-localparam integer UNIFORM_COUNT       = 16;
+localparam integer UNIFORM_COUNT       = 32;
+localparam integer RECORD_KIND_BITS    = 3;
 
 // Instruction fields
 localparam integer OPCODE_OFFSET       = 0;
@@ -43,6 +44,8 @@ localparam [IMMEDIATE_BITS-1:0] RECORD_NODE = 0;
 localparam [IMMEDIATE_BITS-1:0] RECORD_TRIANGLE = 1;
 localparam [IMMEDIATE_BITS-1:0] RECORD_MATERIAL = 2;
 localparam [IMMEDIATE_BITS-1:0] RECORD_LIGHT = 3;
+localparam [IMMEDIATE_BITS-1:0] RECORD_ANGLE = 4;
+localparam [IMMEDIATE_BITS-1:0] RECORD_SMOOTHNESS = 5;
 
 localparam [OPCODE_BITS-1:0] OPCODE_NOP    =  0;   // alu
 localparam [OPCODE_BITS-1:0] OPCODE_ADD    =  1;   // adder
@@ -71,3 +74,5 @@ localparam [OPCODE_BITS-1:0] OPCODE_PUSH   = 23;   // stack
 localparam [OPCODE_BITS-1:0] OPCODE_POP    = 24;   // stack
 localparam [OPCODE_BITS-1:0] OPCODE_RAND   = 25;   // random
 localparam [OPCODE_BITS-1:0] OPCODE_EXIT   = 26;   // alu
+localparam [OPCODE_BITS-1:0] OPCODE_IAND   = 27;   // alu
+localparam [OPCODE_BITS-1:0] OPCODE_IOR    = 28;   // alu

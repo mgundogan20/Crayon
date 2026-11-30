@@ -191,7 +191,7 @@ def run(words, constants, environment, context=None, step_limit=100000, entry=0)
         source_b_bits = field(word, isa.SOURCE_B_OFFSET, isa.SOURCE_BITS)
         immediate = source_b_bits
         # Lane-wise ops compute the lanes in their mask; scalar ops and compares use lane x
-        if opcode in ("ADD", "SUB", "MUL", "MOV", "MIN", "MAX", "SEL", "IADD"):
+        if opcode in ("ADD", "SUB", "MUL", "MOV", "MIN", "MAX", "SEL", "IADD", "IAND", "IOR"):
             used_lanes = [lane for lane in range(3) if mask >> lane & 1]
         elif opcode in ("DIV", "SQRT", "ITOF", "IMULHI", "FLT", "FLE", "IEQ", "LOAD"):
             used_lanes = [0]
@@ -230,6 +230,12 @@ def run(words, constants, environment, context=None, step_limit=100000, entry=0)
         elif opcode == "IADD":
             addend = sign_extend(immediate, isa.IMMEDIATE_BITS)
             write(destination, mask, [(lane + addend) & MASK32 for lane in read_source(source_a_bits)])
+        elif opcode in ("IAND", "IOR"):
+            first, second = read_source(source_a_bits), read_source(source_b_bits)
+            if opcode == "IAND":
+                write(destination, mask, [first[lane] & second[lane] for lane in range(3)])
+            else:
+                write(destination, mask, [first[lane] | second[lane] for lane in range(3)])
         elif opcode == "IMULHI":
             product = ((read_source(source_a_bits)[0] & 0xFFFF) * (read_source(source_b_bits)[0] & 0xFFFF)) >> 16
             write(destination, mask, [product] * 3)

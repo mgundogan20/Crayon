@@ -96,25 +96,40 @@ OPCODES = {
     "POP":    (24, "stack"),         # d.x = node, d.y = entry distance; flag set (mode) when empty
     "RAND":   (25, "random"),        # d = next global random value, broadcast
     "EXIT":   (26, "alu"),           # wait for writes in flight, hand the slot to queue immediate, free the context
+    "IAND":   (27, "alu"),           # d = a & b (raw 32-bit lanes), lane-wise
+    "IOR":    (28, "alu"),           # d = a | b (raw 32-bit lanes), lane-wise
 }
 OPCODE_NAMES = {number: name for name, (number, unit) in OPCODES.items()}
 
 # Record kinds for LOAD, and each record's fields as 32-bit word offsets.
-RECORD_KINDS = {"node": 0, "triangle": 1, "material": 2, "light": 3}
+RECORD_KINDS = {"node": 0, "triangle": 1, "material": 2, "light": 3, "angle": 4, "smoothness": 5}
+RECORD_KIND_BITS = 3   # the engine's load_kind port
 RECORD_FIELDS = {
     "node":     {"left": 0, "right": 1, "minimum": 2, "maximum": 5},
     "triangle": {"material_id": 0, "V0": 1, "E1": 4, "E2": 7, "N1": 10, "N2": 13, "N3": 16},
     "material": {"diffuse": 0, "emission": 3, "smoothness": 6},
     "light":    {"material_id": 0, "V0": 1},
+    "angle":      {"cosine": 0, "sine": 1},   # (cos phi, sin phi), phi = 2 pi i / 1024 (generate_tables.py)
+    "smoothness": {"cosine": 0},              # cos of the largest perturbation angle for smoothness i
 }
-RECORD_WORDS = {"node": 8, "triangle": 19, "material": 7, "light": 4}
+RECORD_WORDS = {"node": 8, "triangle": 19, "material": 7, "light": 4, "angle": 2, "smoothness": 1}
 RECORD_BUFFER_WORDS = 32   # addressable words; only the record's own words are non-zero
 
 # Uniform words (32 bits each) on the engine's uniforms input, driven by top.
 # Step 7 adds the light count, camera and resolution.
-UNIFORM_COUNT = 16
+UNIFORM_COUNT = 32
 UNIFORM_FIELDS = {
-    "root_node": 0,   # int: node_count - 1 (the root is the last node)
+    "root_node": 0,           # int: node_count - 1 (the root is the last node)
+    "light_count": 1,         # int: lights in the scene (0 = no shadow rays)
+    "bounce_count": 2,        # int: num_bounces
+    "angle_step": 3,          # float: camera angle_step
+    "half_x_resolution": 4,   # int: x_resolution / 2 (C# integer division)
+    "half_y_resolution": 5,   # int: y_resolution / 2
+    "camera_origin": 6,       # float3, words 6-8
+    "camera_forward": 9,      # float3, words 9-11
+    "camera_right": 12,       # float3, words 12-14
+    "camera_up": 15,          # float3, words 15-17
+    "sample_count": 18,       # int >= 1: paths per pixel, averaged on chip (top's samples_per_pixel)
 }
 
 # Slot-memory fields (one float3 each; ray_slot_memory holds slot_field_count = 16).
@@ -127,6 +142,14 @@ SLOT_FIELDS = {
     "candidate": 4,          # .x triangle index for the Triangle engine
     "closest": 5,            # (t, u, v) of the closest hit so far; t starts at max_distance
     "hit_triangle": 6,       # .x triangle index of the closest hit, int -1 = none
+    "pixel": 7,              # .x x, .y y, .z pixel index (ints); written by the controller
+    "path": 8,               # .x bounce number (int)
+    "ray_color": 9,          # throughput
+    "accumulated": 10,       # accumulated color (the pixel's result)
+    "shading_normal": 11,    # of the last hit, for the shadow ray's cosine
+    "bounce_direction": 12,  # the next bounce's direction while a shadow ray uses direction
+    "contribution": 13,      # ray_color * emission * cosine, added if the light is visible
+    "sample_sum": 14,        # sum of the finished samples' accumulated colors (path.y counts them)
 }
 
 
@@ -152,6 +175,7 @@ def verilog_header():
         "localparam integer CONSTANT_COUNT      = %d;" % CONSTANT_COUNT,
         "localparam integer RECORD_BUFFER_WORDS = %d;" % RECORD_BUFFER_WORDS,
         "localparam integer UNIFORM_COUNT       = %d;" % UNIFORM_COUNT,
+        "localparam integer RECORD_KIND_BITS    = %d;" % RECORD_KIND_BITS,
         "",
         "// Instruction fields",
         "localparam integer OPCODE_OFFSET       = %d;" % OPCODE_OFFSET,

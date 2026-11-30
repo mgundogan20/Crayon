@@ -13,6 +13,8 @@ Syntax (one instruction per line, ';' starts a comment):
     .record triangle         record kind whose field names @name refers to
     .alias P r3              register name
     .queue hit 0             EXIT target name
+    .include "file.inc"      the text of FPGA/microcode/file.inc (line numbers count the expanded text)
+    .record kind             may be repeated: @field names follow the latest one
     .entry setup             entry point at the next instruction (the engine's start port
                              takes its address; the first instruction is always an entry)
     label:
@@ -328,7 +330,7 @@ def expand_macro(program, mnemonic, operands, line):
 
 
 def parse_instruction(program, mnemonic, flag_mode, operands, line):
-    if mnemonic in ("ADD", "SUB", "MUL", "DIV", "MIN", "MAX", "IMULHI"):
+    if mnemonic in ("ADD", "SUB", "MUL", "DIV", "MIN", "MAX", "IMULHI", "IAND", "IOR"):
         expect_count(mnemonic, operands, 3, line)
         return Instruction(mnemonic, line, parse_destination(program, operands[0], line),
                            source_a=parse_source(program, operands[1], line),
@@ -401,8 +403,24 @@ def parse_instruction(program, mnemonic, flag_mode, operands, line):
     raise AssemblyError("line %d: unknown instruction %s" % (line, mnemonic))
 
 
+def expand_includes(text, depth=0):
+    """Replaces each `.include "name.inc"` line (FPGA/microcode/) by that file's text."""
+    lines = []
+    for raw_line in text.splitlines():
+        match = re.match(r'^\s*\.include\s+"([^"]+)"\s*(;.*)?$', raw_line)
+        if not match:
+            lines.append(raw_line)
+            continue
+        if depth > 8:
+            raise AssemblyError(".include nested too deeply")
+        with open(os.path.join(microcode_directory, match.group(1))) as include_file:
+            lines.extend(expand_includes(include_file.read(), depth + 1).splitlines())
+    return "\n".join(lines)
+
+
 def assemble(text, default_name="program"):
     program = Program(default_name)
+    text = expand_includes(text)
     for line_number, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.split(";", 1)[0].strip()
         if not line:
@@ -497,7 +515,7 @@ def listing(program):
         immediate = field(word, isa.SOURCE_B_OFFSET, isa.IMMEDIATE_BITS)
         flag = "f%d" % field(word, isa.FLAG_OFFSET, isa.FLAG_BITS)
         opcode = instruction.opcode
-        if opcode in ("ADD", "SUB", "MUL", "DIV", "MIN", "MAX", "IMULHI"):
+        if opcode in ("ADD", "SUB", "MUL", "DIV", "MIN", "MAX", "IMULHI", "IAND", "IOR"):
             operands = [destination, source_a, source_b]
         elif opcode in ("SQRT", "ITOF", "MOV"):
             operands = [destination, source_a]
