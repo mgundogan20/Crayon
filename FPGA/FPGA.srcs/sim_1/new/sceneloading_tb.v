@@ -20,7 +20,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 
 // Loads records into `top` over uart_rx and spot-checks first/middle/last
-// records over uart_tx. Mirrors sceneloader_test.py. Size and width parameters
+// records over uart_tx. Size and width parameters
 // mirror top.v so the testbench tracks its configuration instead of hardcoding
 // byte counts.
 
@@ -256,7 +256,7 @@ module sceneloading_tb #(
     endfunction
 
     // ------------------------------------------------------------------
-    // Arbitrary scene (same values as sceneloader_test.py)
+    // Arbitrary scene
     // ------------------------------------------------------------------
     reg [node_bytes*8-1:0] node_val [0:TEST_NODE_COUNT-1];
     reg [tri_bytes*8-1:0]  tri_val  [0:TEST_TRI_COUNT-1];

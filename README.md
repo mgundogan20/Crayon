@@ -27,56 +27,41 @@ FakePGA is the reference: its per-ray code has no Unity dependency and is shared
 | The Unity demo and FakePGA | Unity **6000.3.25f1** |
 | Simulating the FPGA and comparing with FakePGA | .NET SDK (10 or later) and Verilator with its C++ toolchain, on `PATH` or the MSYS2 UCRT64 package at `D:\msys64` (which also needs Python 3 inside MSYS2) |
 | Building the bitstream | Xilinx Vivado (tested with 2024.2) with Artix-7 support |
-| Running on the board | A Nexys 4 DDR / Nexys A7-100T over USB, Python 3 with `pyserial` |
+| Running on the board | A Nexys 4 DDR / Nexys A7-100T over USB (the Unity demo talks to it directly; `FPGA/host/fpga_render.py` also needs Python 3 with `pyserial`) |
 
 Commands below run from the repository root, in PowerShell unless noted.
 
 ### 1. Run the demo in Unity
 
-1. Open the project in Unity and choose **RTCore → Prepare Traversal Demo**. This builds and opens `Assets/Scenes/TI_Shading_Demo.unity`:
-   - A rough floor and back wall.
-   - A mirror sphere, a near-mirror box, and a glossy cylinder.
-   - An emissive ceiling panel and a dim background.
-   - A camera tagged `RTcam`.
-2. Press **Play**. The demo renders with FakePGA's exact code. The image starts at one sample per pixel and refines as samples accumulate, so you can watch the Monte Carlo noise fade.
-3. Change settings live on the `TI_Shading_Demo` object (**Settings** in the Inspector): resolution, bounces, shadow rays, seed, samples, view mode.
-4. Fly the camera in the Game view: hold the **right mouse button** and move the mouse to look, **W A S D** to move, **Q / E** down and up, **Shift** to go faster, and the **mouse wheel** to change speed. The render restarts as you move, so the image is noisy while moving and sharpens when you stop. In the FPGA modes, press **R** to render the new view.
-5. Keys in the Game view (click it first):
+The demo renders the same scene and camera two ways at once: on the FPGA, and with FakePGA, its C# reference, on every CPU core. It shows how long each takes and how closely the hardware matches the software.
+
+1. Open the project in Unity and open `Assets/Scenes/TI_Shading_Demo.unity`. To rebuild that scene from scratch, choose **RTCore → Prepare Traversal Demo**. It contains a rough floor and back wall, a mirror sphere, a near-mirror box, a glossy cylinder, an emissive ceiling panel, a dim background, and a camera tagged `RTcam`.
+2. Program the board (step 5) and plug it in by its PROG/UART USB port. Without a board, the FPGA side shows its status and FakePGA still runs. In the Editor you can switch the FPGA source to the Verilator RTL simulation (step 3's requirements; minutes per frame).
+3. Press **Play**. The menu opens first. It has four columns:
+   - **Scene**: `Scene Objects` (the objects in the Unity scene), `Cornell Box`, `Smoothness Spheres` (rough to mirror), or `Simple` (the quickest), plus the random seed.
+   - **FPGA**: the connection (port **Auto** finds the board; **Reconnect**), the image rows (width follows the window, up to 16,384 pixels), samples per pixel (1–256), bounces (0–7), and shadow rays.
+   - **FakePGA (CPU)**: **Use the FPGA's settings** (on by default) renders exactly the FPGA's image (same resolution, samples, seeds, bounces, and 8-bit averaging), so timings compare like for like. Turn it off to set FakePGA's own resolution and samples. **Progressive** adds one sample per frame so you watch the image converge; off renders all samples at once (Unity pauses until done). **View** switches FakePGA between path traced, material color, shading normal, depth, and BVH traversal cost.
+   - **Accelerator**: what is on the chip, including the clock and link speed detected on the board.
+4. Press **Enter** (or **Start demo**). The top bar shows the FPGA's time per frame, FakePGA's, and the speedup, then the board status and scene. The FPGA time is the chip's own render time (cycles at the detected clock); the caption under the image adds the time including the USB transfer.
+5. Fly the camera: hold the **right mouse button** and move the mouse to look, **W A S D** to move, **Q / E** down and up, **Shift** to go faster. Every move restarts FakePGA and asks the FPGA for a new frame; the previous FPGA frame stays on screen until the new one arrives.
+6. Keys (the same views are buttons in the top bar):
 
    | Key | Action |
    | --- | --- |
-   | 1–5 | Path traced, material color, shading normal, depth, traversal cost |
-   | 7 | Noise experiment: renders a converged target, then plots error vs samples |
-   | C | Capture the current image as the target |
-   | U | Capture Unity's own render of the view (built-in shaders) as the target, for before/after comparison |
-   | 6 | Show the target image (press again to return) |
-   | H | Error heatmap |
-   | X | Clear the target |
-   | Tab | Material colors side by side |
-   | R | Rebuild the scene and restart |
+   | Space | Switch between the FPGA and FakePGA image |
+   | Tab | FPGA and FakePGA side by side |
+   | H | Difference view: per-pixel difference between FPGA and FakePGA, with the PSNR |
+   | R | Render the current view again |
+   | Esc | Open or close the menu |
 
-The panel in the top-left shows the time per sample and the error against the target (RMS %, MSE, PSNR). Details and measured numbers: [RTTraversalDemo.md](RTTraversalDemo.md).
-
-**Other scenes and the FPGA renderer, from the demo.** Under **Settings → Scene and renderer** on `TI_Shading_Demo`, which you can change in Play mode:
-
-- **Scene**:
-  - `Scene Objects`: the objects in the Unity scene.
-  - `Cornell Box`: red and green walls, a ceiling light, a mirror sphere, and a tall box.
-  - `Smoothness Spheres`: four spheres from rough to mirror.
-  - `Simple`: a floor, a light, and one box; the fastest.
-- **Renderer**:
-  - `FakePGA`: software, the default.
-  - `Fpga Simulation`: renders the scene on the Verilator model of the RTL. It needs the simulation requirements above. The first run compiles the model (1–3 minutes); later runs reuse it and take seconds.
-  - `Fpga Board`: renders on a programmed board over UART. Set **Serial Port** and **Python**, which needs `pyserial`.
-
-In both FPGA modes the demo exports the scene and camera at **Fpga Height** rows (72 by default) with **Fpga Samples** samples per pixel (8 by default, up to 256). The FPGA renders and averages all the samples itself, and the demo reads back only the averaged frame. The demo also renders FakePGA's image of the same view over the same seeds as the target, and shows the FPGA's frame with its MSE against that target. It also shows the render time in clocks (simulation only). **Tab** shows the two images side by side. Failures show in the panel with a hint, such as a missing `pyserial`, a wrong port, or a board that was not programmed. Measured in the simulation, with 3 bounces and shadow rays:
+Measured in the RTL simulation, with 3 bounces and shadow rays (clock cycles do not depend on the clock speed; divide by 75 MHz or 96 MHz for the time on the board):
 
 | Scene | Samples | Clocks | MSE vs FakePGA |
 | --- | --- | --- | --- |
 | Simple | 1 | 246,506 | 1.3e-4 |
 | Cornell Box | 1 | 702,329 | 2.5e-4 |
-| Simple | 8 | 1,963,057 (19.6 ms) | 5.2e-5 |
-| Cornell Box | 8 | 5,631,247 (56.3 ms) | 5.5e-5 |
+| Simple | 8 | 1,963,057 | 5.2e-5 |
+| Cornell Box | 8 | 5,631,247 | 5.5e-5 |
 
 ### 2. Use FakePGA in your own scene
 
@@ -175,7 +160,7 @@ Synthesis keeps the module hierarchy (`-flatten_hierarchy none`, set in `FPGA/sy
 - **MSE** is `sum((reference - FPGA)^2) / (3 * width * height)` with channels in `[0, 1]`. The tests pass below 0.002 with at most 1% of pixels off by more than 0.1; typical results are about 5×10⁻⁴ and 0.2–0.3%.
 - **Noise is not the cause of differences.** Both sides use the same seeded random numbers, so they produce the *same* noise.
 - **What does differ:** Q16.16 fixed point against float. Most pixels agree within a few 8-bit levels. Isolated pixels can differ completely where a path's outcome is decided at a geometric edge, for example a ray landing exactly on the seam between two triangles.
-- **In the demo,** the comparison is against a captured target instead: error there measures how far a render is from that target. Use key 7 to measure noise against a converged image.
+- **In the demo,** the Difference view (**H**) compares the board's frame with FakePGA's image of the same view, seeds, and settings, and shows the PSNR.
 
 ## What the FPGA loads
 
@@ -201,7 +186,7 @@ All geometry and colors are signed Q16.16 fixed point. After a load, the FPGA bu
 | Bounces | path length | `num_bounces` (default 3) | 3 (`--bounces`) |
 | Shadow rays | direct light toward a random emissive triangle at each hit | `shadowRaysOn` (default on) | on (`--no-shadows` turns them off) |
 | Seed | selects the random numbers; the same seed gives the same image | current `frameSeed` (default 1, advances every frame unless `advanceSeedEachFrame` is off) | 1 (`--seed`) |
-| Samples | samples per pixel, 1–256 | `accumFrames` (default 2); the demo's **Fpga Samples** | 1 (`--samples`, `run_raytrace.ps1 -Samples`) |
+| Samples | samples per pixel, 1–256 | `accumFrames` (default 2); the demo menu's FPGA **Samples per pixel** | 1 (`--samples`, `run_raytrace.ps1 -Samples`) |
 
 **Samples are rendered and averaged on the FPGA.** For N samples, `rt_core` renders the frame N times with seeds seed, seed+1, …, seed+N−1, the same seeds FakePGA uses for its frames. Each pass's 8-bit pixel is added to 16-bit per-channel sums in the frame buffer (`rt_frame_accum`). READ_FRAME returns `(sum + N/2) / N` per channel, so the host reads one averaged frame, whatever N is. The division is a multiply by `ceil(2^24 / N)`, computed once per render; it is exact for every possible sum. The cycle count in the status covers all passes.
 
@@ -239,8 +224,8 @@ Most settings travel in the **render command**, so changing them needs no new bi
 
 | To change | Where | Range |
 | --- | --- | --- |
-| Bounces, shadow rays, seed, samples | Demo **Settings** (Bounces, Shadow Rays, Seed, Fpga Samples); FakePGA's `num_bounces`, `shadowRaysOn`, `frameSeed`, `accumFrames` before exporting; `run_raytrace.ps1 -Bounces -NoShadows -Seed -Samples` | 0–7 bounces, 1–256 samples |
-| Resolution | Demo **Fpga Height** (width follows the Game view); FakePGA's `X_res`, `Y_res`; `run_raytrace.ps1 -Width -Height` | up to 16,384 pixels, 256 per side |
+| Bounces, shadow rays, seed, samples | Demo menu (FPGA column: samples, bounces, shadow rays; Scene column: seed); FakePGA's `num_bounces`, `shadowRaysOn`, `frameSeed`, `accumFrames` before exporting; `run_raytrace.ps1 -Bounces -NoShadows -Seed -Samples` | 0–7 bounces, 1–256 samples |
+| Resolution | Demo menu, FPGA **Resolution** (width follows the window); FakePGA's `X_res`, `Y_res`; `run_raytrace.ps1 -Width -Height` | up to 16,384 pixels, 256 per side |
 | Camera, field of view | the `RTcam` camera | |
 | Scene | Demo **Scene**, or any Unity scene within the [limits](#limits) (sent by the load command) | |
 
@@ -465,8 +450,9 @@ Unity components and the test tools compile the *same* Core files. Unity uses th
 Assets/Scripts/
 ├── Components/          Unity MonoBehaviours: what you add to GameObjects
 │   ├── FakePGA.cs           software reference renderer (top level); scene gathering; FPGA exporter
-│   ├── RTTraversalDemo.cs   interactive viewer of FakePGA's renderer (progressive, metrics, noise experiment,
-│   │                        scene presets, FPGA simulation/board renderer)
+│   ├── RTTraversalDemo.cs   the demo: FPGA (board or RTL simulation) and FakePGA side by side, scene presets
+│   ├── RTTraversalDemoUI.cs the demo's menu, timing bar, and views (FPGA, FakePGA, side by side, difference)
+│   ├── DemoStyle.cs         the demo's colors, fonts, and drawing helpers
 │   ├── DemoScenes.cs        the demo's scene presets (Cornell box, smoothness spheres, simple), built at runtime
 │   ├── BVH.cs               builds the scene BVH (BvhCore.Build) for FakePGA
 │   ├── RTObject.cs          marks a mesh for ray tracing; world-space triangles (Triangle, Mat types)
@@ -486,7 +472,9 @@ Assets/Scripts/
 ├── Fpga/
 │   ├── FpgaProtocol.cs      UART protocol encoder and FPGA limits (CheckLimits)
 │   ├── FpgaExport.cs        writes scene.bin, params.txt, and the reference image (FakePGA exporter, demo)
-│   └── FpgaJob.cs           runs run_raytrace.ps1 or host/fpga_render.py in the background for the demo
+│   ├── FpgaBoardClient.cs   talks to the board over USB-UART on a background thread (finds it, 12 or 3 Mbaud)
+│   ├── WinSerialPort.cs     minimal Win32 serial port (no System.IO.Ports in Unity)
+│   └── FpgaJob.cs           runs the RTL simulation (run_raytrace.ps1) in the background for the demo
 └── Diagnostics/
     └── RenderComparison.cs  MSE, PSNR, error heatmap, and target image for the on-screen panel
 ```
@@ -561,6 +549,5 @@ dotnet run --project FPGA/testcases/RtReference -- luts FPGA/FPGA.srcs/sources_1
 | `RtReference/` | The main C# tool: `scene` (scene + reference image + UART stream), `compare`, `split-bin` (Unity exports), `luts`, `perturb-vectors` |
 | `MollerTrumboreReference/`, `AabbReference/`, `ClosestHitReference/` | Test-vector generators for the unit tests |
 | `FPGA/host/fpga_render.py` | Render a scene on the board and save the frame |
-| `sceneloader_test.py` (repository root) | Board smoke test: load records and read them back |
 
-More detail on each test: [FPGA/testcases/README.md](FPGA/testcases/README.md). The demo is documented in [RTTraversalDemo.md](RTTraversalDemo.md).
+More detail on each test: [FPGA/testcases/README.md](FPGA/testcases/README.md). The demo is described in [Run the demo in Unity](#1-run-the-demo-in-unity).

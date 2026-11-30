@@ -1,8 +1,0 @@
-+====================+===================+==========================================+
-| Launch Setup Clock | Launch Hold Clock | Pin                                      |
-+====================+===================+==========================================+
-| sys_clk_pin        | sys_clk_pin       | system/core/scheduler/s_az_reg[12][21]/D |
-| sys_clk_pin        | sys_clk_pin       | system/core/scheduler/ph_reg[3][0]/D     |
-| sys_clk_pin        | sys_clk_pin       | system/core/scheduler/s_az_reg[13][21]/D |
-| sys_clk_pin        | sys_clk_pin       | system/core/scheduler/s_ax_reg[22][9]/D  |
-+--------------------+-------------------+------------------------------------------+

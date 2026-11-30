@@ -1,6 +1,6 @@
-// Runs an FPGA render in the background (RTL simulation through FPGA/testcases/run_raytrace.ps1,
-// or the board through FPGA/host/fpga_render.py) and collects its output, so the Unity demo stays
-// responsive. Keep this file free of UnityEngine.
+// Runs the RTL simulation in the background (FPGA/testcases/run_raytrace.ps1) and collects its
+// output, so the Unity demo stays responsive. The board is driven directly by FpgaBoardClient.
+// Keep this file free of UnityEngine.
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -33,13 +33,6 @@ public sealed class FpgaJob
             repoRoot);
     }
 
-    // Render on the board: needs a programmed board and Python with pyserial
-    public static FpgaJob StartBoard(string repoRoot, string exportDir, string python, string port)
-    {
-        string script = Path.Combine(repoRoot, "FPGA", "host", "fpga_render.py");
-        return Start(python, $"\"{script}\" \"{Path.Combine(exportDir, "scene.bin")}\" --port {port}", repoRoot);
-    }
-
     static FpgaJob Start(string fileName, string arguments, string workingDirectory)
     {
         var info = new ProcessStartInfo(fileName, arguments)
@@ -69,7 +62,7 @@ public sealed class FpgaJob
         catch (InvalidOperationException) { }
     }
 
-    // Hardware render time reported by the testbench ("Render: N cycles") or fpga_render.py ("in N cycles")
+    // Hardware render time reported by the testbench ("Render: N cycles")
     public long? RenderCycles()
     {
         Match m = Regex.Match(Output, @"(\d+) cycles");
