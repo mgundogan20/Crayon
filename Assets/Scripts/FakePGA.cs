@@ -1,4 +1,7 @@
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Ports;
+using System.Threading.Tasks;
 using UnityEngine;
 
 public struct RTRay
@@ -44,6 +47,12 @@ public class FakePGA : MonoBehaviour
 
     public int num_bounces = 3;
     
+    // FPGA mode: send the camera over UART and display the frame the FPGA sends back.
+    public bool usingFPGA = false;
+    public bool fpgaVgaOnly = false;
+    public string fpgaPort = "COM4";
+    public int fpgaBaud = 3_000_000;
+    public float lastFpgaFrameMs;
 
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
@@ -78,6 +87,12 @@ public class FakePGA : MonoBehaviour
             if (materialId != 0 && RTObject.materials[materialId].emissionColor != Vector3.zero) lights.Add(triangleIndex);
         }
         light_triangles = lights.ToArray();
+
+        bvh.createTree();
+    if (usingFPGA)
+        {
+        LoadScene();
+        }
     }
 
     // Update is called once per frame: trace a frame as soon as the BVH is ready
@@ -89,6 +104,18 @@ public class FakePGA : MonoBehaviour
 
     void Frame(){
         CheckCameraMoved();
+        if (usingFPGA != lastUsingFPGA)
+        {
+            // Don't average software and FPGA frames together
+            lastUsingFPGA = usingFPGA;
+            resetAccumulation = true;
+            cameraGeneration++;
+        }
+        if (usingFPGA)
+        {
+            FpgaFrame();
+            return;
+        }
         if (AccumulationFull && !resetAccumulation) return; // image already converged to the cap
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
@@ -235,6 +262,246 @@ public class FakePGA : MonoBehaviour
     }
 
     //--------------------------------------------------------------
+    // FPGA path
+    //
+    // Request: A5 5E + 60-byte camera record <HHI13f>:
+    //   x_resolution, y_resolution, seed, origin.xyz, forward.xyz, right.xyz, up.xyz, angle_step
+    // Reply: x_resolution * y_resolution pixel records <I3f> (16 bytes): pixel index, accumulated color.
+    //   Pixel index i is at x = i % width, y = i / width; records may arrive in any order.
+    // Scene load (LoadScene): light records are <i3f>, the light triangle's material_id and V0.
+    // Sizes must match camera_bytes / pixel_index_bytes / color_bytes / pixel_bytes / light_bytes in top.v.
+
+    const byte FpgaSync = 0xA5;
+    const byte FpgaLoadCommand = 0x5A;
+    const byte FpgaRenderCommand = 0x5E;
+    const byte FpgaRenderVgaCommand = 0x5F;   // VGA only: the reply is FpgaDoneByte instead of the pixels
+    const byte FpgaDoneByte = 0xD0;
+    const int FpgaVgaFrameTimeoutMs = 60000;  // a VGA-only frame sends nothing until it is done
+    const int CameraBytes = 2 + 2 + 4 + 4 * 3 * 4 + 4;
+    const int PixelIndexBytes = 4;                    // u32 y * width + x
+    const int ColorBytes = 3 * 4;                     // float3 accumulated color
+    const int PixelBytes = PixelIndexBytes + ColorBytes;
+    const int FpgaReadTimeoutMs = 2000; // longest silence allowed between received bytes
+
+    SerialPort fpgaSerial;
+    Task<byte[]> fpgaRequest;           // frame in flight, null when idle
+    int fpgaRequestGeneration;          // cameraGeneration when the request was sent
+    int fpgaRequestWidth, fpgaRequestHeight;
+    bool fpgaRequestVgaOnly;            // the request was A5 5F: its reply is the done byte
+    System.Diagnostics.Stopwatch fpgaStopwatch;
+    bool fpgaErrorLogged;
+    int cameraGeneration;               // bumped whenever accumulation resets, so stale frames are dropped
+    bool lastUsingFPGA;
+
+    void FpgaFrame()
+    {
+        // Collect a finished request
+        if (fpgaRequest != null && fpgaRequest.IsCompleted)
+        {
+            if (fpgaRequest.IsFaulted)
+            {
+                LogFpgaError("FakePGA: FPGA frame failed: " + fpgaRequest.Exception.GetBaseException().Message);
+                CloseFpga(); // reopened on the next request
+            }
+            else if (fpgaRequestGeneration == cameraGeneration)
+            {
+                fpgaErrorLogged = false;
+                lastFpgaFrameMs = (float)fpgaStopwatch.Elapsed.TotalMilliseconds;
+                lastFrameMs = lastFpgaFrameMs;
+                if (!fpgaRequestVgaOnly)
+                    RenderFrame(DecodeFpgaFrame(fpgaRequest.Result, fpgaRequestWidth, fpgaRequestHeight));
+                else if (fpgaRequest.Result[0] != FpgaDoneByte)
+                    LogFpgaError("FakePGA: expected the FPGA's done byte, got 0x" + fpgaRequest.Result[0].ToString("X2"));
+            }
+            // otherwise the camera moved while the frame was in flight: drop it
+            fpgaRequest = null;
+        }
+        if (fpgaRequest != null) return;                    // still waiting for pixels
+        if (AccumulationFull && !resetAccumulation) return; // image already converged to the cap
+
+        if (X_res < 1 || X_res > ushort.MaxValue || Y_res < 1 || Y_res > ushort.MaxValue)
+        {
+            LogFpgaError("FakePGA: X_res and Y_res must be between 1 and 65535 in FPGA mode");
+            return;
+        }
+        if (!OpenFpga()) return;
+
+        // Everything that touches Unity objects happens here, on the main thread
+        byte[] packet = BuildCameraPacket();
+        SerialPort serial = fpgaSerial;
+        bool vgaOnly = fpgaVgaOnly;
+        int byteCount = vgaOnly ? 1 : X_res * Y_res * PixelBytes;
+        int readTimeoutMs = vgaOnly ? FpgaVgaFrameTimeoutMs : FpgaReadTimeoutMs;
+        fpgaRequestVgaOnly = vgaOnly;
+        fpgaRequestWidth = X_res;
+        fpgaRequestHeight = Y_res;
+        fpgaRequestGeneration = cameraGeneration;
+        fpgaStopwatch = System.Diagnostics.Stopwatch.StartNew();
+        fpgaRequest = Task.Run(() => ExchangeFrame(serial, packet, byteCount, readTimeoutMs));
+    }
+
+    bool OpenFpga()
+    {
+        if (fpgaSerial != null && fpgaSerial.IsOpen) return true;
+        try
+        {
+            fpgaSerial = new SerialPort(fpgaPort, fpgaBaud, Parity.None, 8, StopBits.One);
+            fpgaSerial.ReadTimeout = FpgaReadTimeoutMs;
+            fpgaSerial.WriteTimeout = FpgaReadTimeoutMs;
+            fpgaSerial.Open();
+            return true;
+        }
+        catch (System.Exception exception)
+        {
+            LogFpgaError("FakePGA: could not open " + fpgaPort + ": " + exception.Message);
+            fpgaSerial = null;
+            return false;
+        }
+    }
+
+    void CloseFpga()
+    {
+        if (fpgaSerial != null)
+        {
+            try { fpgaSerial.Close(); } catch (System.Exception) { }
+            fpgaSerial = null;
+        }
+    }
+
+    void OnDestroy()
+    {
+        CloseFpga();
+    }
+
+    // Errors repeat every Update until something changes, so only the first one is logged
+    void LogFpgaError(string message)
+    {
+        if (fpgaErrorLogged) return;
+        fpgaErrorLogged = true;
+        Debug.LogError(message);
+    }
+
+    byte[] BuildCameraPacket()
+    {
+        Transform cameraTransform = rtCam.transform;
+        float angleStep = (Mathf.PI * fov / 180) / Y_res; // same as delta in GeneratePrimaries
+
+        using (MemoryStream stream = new MemoryStream(2 + CameraBytes))
+        using (BinaryWriter writer = new BinaryWriter(stream)) // BinaryWriter is always little-endian
+        {
+            writer.Write(FpgaSync);
+            writer.Write(fpgaVgaOnly ? FpgaRenderVgaCommand : FpgaRenderCommand);
+            writer.Write((ushort)X_res);
+            writer.Write((ushort)Y_res);
+            writer.Write((uint)Random.Range(int.MinValue, int.MaxValue)); // seed for the hardware's jitter
+            WriteVector(writer, cameraTransform.position);
+            WriteVector(writer, cameraTransform.forward);
+            WriteVector(writer, cameraTransform.right);
+            WriteVector(writer, cameraTransform.up);
+            writer.Write(angleStep);
+            writer.Flush();
+            Debug.Assert(stream.Length == 2 + CameraBytes);
+            return stream.ToArray();
+        }
+    }
+
+    void LoadScene()
+    {
+        if (!OpenFpga()) return;
+
+        BVH.Node[] nodes = bvh.Nodes;
+        List<Mat> materials = RTObject.materials;
+        byte[] packet;
+        using (MemoryStream stream = new MemoryStream())
+        using (BinaryWriter writer = new BinaryWriter(stream)) // little-endian
+        {
+            writer.Write(FpgaSync);
+            writer.Write(FpgaLoadCommand);
+            writer.Write((ushort)nodes.Length);
+            writer.Write((ushort)all_tri.Length);
+            writer.Write((byte)materials.Count);
+            writer.Write((ushort)light_triangles.Length);
+
+            foreach (BVH.Node node in nodes)
+            {
+                writer.Write(node.left);
+                writer.Write(node.right);
+                WriteVector(writer, node.aabbox.min);
+                WriteVector(writer, node.aabbox.max);
+            }
+            foreach (Triangle triangle in all_tri)
+            {
+                writer.Write(triangle.material_id);
+                WriteVector(writer, triangle.V0);
+                WriteVector(writer, triangle.E1);
+                WriteVector(writer, triangle.E2);
+                WriteVector(writer, triangle.N0);
+                WriteVector(writer, triangle.N1);
+                WriteVector(writer, triangle.N2);
+            }
+            foreach (Mat material in materials)
+            {
+                WriteVector(writer, material.diffuseColor);
+                WriteVector(writer, material.emissionColor);
+                writer.Write(material.smoothness);
+            }
+            foreach (int triangleIndex in light_triangles)
+            {
+                writer.Write(all_tri[triangleIndex].material_id);
+                WriteVector(writer, all_tri[triangleIndex].V0);
+            }
+
+            writer.Flush();
+            packet = stream.ToArray();
+        }
+
+        fpgaSerial.WriteTimeout = SerialPort.InfiniteTimeout;
+        fpgaSerial.Write(packet, 0, packet.Length);
+        fpgaSerial.WriteTimeout = FpgaReadTimeoutMs;
+
+        Debug.Log("FakePGA: scene sent to the FPGA: " + nodes.Length + " nodes, " + all_tri.Length + " triangles, "
+                  + materials.Count + " materials, " + light_triangles.Length + " lights (" + packet.Length + " bytes)");
+    }
+
+    static void WriteVector(BinaryWriter writer, Vector3 vector)
+    {
+        writer.Write(vector.x);
+        writer.Write(vector.y);
+        writer.Write(vector.z);
+    }
+
+    static byte[] ExchangeFrame(SerialPort serial, byte[] packet, int byteCount, int readTimeoutMs)
+    {
+        serial.ReadTimeout = readTimeoutMs;
+        serial.DiscardInBuffer();
+        serial.Write(packet, 0, packet.Length);
+
+        byte[] frame = new byte[byteCount];
+        int received = 0;
+        while (received < byteCount)
+            received += serial.Read(frame, received, byteCount - received); // throws TimeoutException
+        return frame;
+    }
+
+    static RTRay[,] DecodeFpgaFrame(byte[] frame, int width, int height)
+    {
+        RTRay[,] rays = new RTRay[width, height];
+        for (int record = 0; record < width * height; record++)
+        {
+            int offset = record * PixelBytes;
+            uint receivedIndex = System.BitConverter.ToUInt32(frame, offset);
+            if (receivedIndex >= (uint)(width * height)) continue; // corrupt record: leave the pixel black
+            int pixelIndex = (int)receivedIndex;
+            int colorOffset = offset + PixelIndexBytes;
+            rays[pixelIndex % width, pixelIndex / width].accum_col = new Vector3(
+                System.BitConverter.ToSingle(frame, colorOffset),
+                System.BitConverter.ToSingle(frame, colorOffset + 4),
+                System.BitConverter.ToSingle(frame, colorOffset + 8));
+        }
+        return rays;
+    }
+
+    //--------------------------------------------------------------
 
     private RTRay[,] GeneratePrimaries(GameObject camera, float fov, int X_res, int Y_res)
     {
@@ -287,6 +554,7 @@ public class FakePGA : MonoBehaviour
             lastCameraPosition = cameraTransform.position;
             lastCameraRotation = cameraTransform.rotation;
             resetAccumulation = true;
+            cameraGeneration++;
         }
     }
 
