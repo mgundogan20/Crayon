@@ -129,7 +129,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: -5834263240429949753, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: materialIndex
-      value: 3
+      value: 2
       objectReference: {fileID: 0}
     - target: {fileID: -5834263240429949753, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: materialData.diffuseColor.x
@@ -158,7 +158,7 @@ PrefabInstance:
     - target: {fileID: 2134935553394369027, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
-      objectReference: {fileID: 2100000, guid: 006ee9a53d65c1f4391620109194b6e6, type: 2}
+      objectReference: {fileID: 2100000, guid: c1071d4c66bdfcd42b35862ba2e564b7, type: 2}
     - target: {fileID: 3933103036714393346, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_Name
       value: Left Wall
@@ -275,7 +275,7 @@ PrefabInstance:
     - target: {fileID: 7288493908670171697, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_Mesh
       value: 
-      objectReference: {fileID: 10207, guid: 0000000000000000e000000000000000, type: 0}
+      objectReference: {fileID: -2432090755550338912, guid: d1deb4582bf6d404db43037f83338557, type: 3}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalScale.x
       value: 0.1
@@ -452,7 +452,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -5834263240429949753, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: materialIndex
-      value: 8
+      value: 2
       objectReference: {fileID: 0}
     - target: {fileID: -5834263240429949753, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: materialData.diffuseColor.x
@@ -481,7 +481,7 @@ PrefabInstance:
     - target: {fileID: 2134935553394369027, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
-      objectReference: {fileID: 2100000, guid: de0df6edf5174aa4693f7c1a1e537265, type: 2}
+      objectReference: {fileID: 2100000, guid: c1071d4c66bdfcd42b35862ba2e564b7, type: 2}
     - target: {fileID: 3933103036714393346, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_Name
       value: Top
@@ -570,7 +570,7 @@ PrefabInstance:
     - target: {fileID: 7288493908670171697, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_Mesh
       value: 
-      objectReference: {fileID: 10207, guid: 0000000000000000e000000000000000, type: 0}
+      objectReference: {fileID: -2432090755550338912, guid: d1deb4582bf6d404db43037f83338557, type: 3}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalScale.x
       value: 0.1931
@@ -597,31 +597,31 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalRotation.w
-      value: 0.65130377
+      value: 0.84238124
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalRotation.x
-      value: -0.577221
+      value: 0.21857375
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalRotation.y
-      value: -0.29205775
+      value: -0.4921099
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalRotation.z
-      value: -0.39663783
+      value: 0.021145334
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalEulerAnglesHint.x
-      value: -79.601
+      value: 22.896
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalEulerAnglesHint.y
-      value: 25.412
+      value: -62.868
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
-      value: -83.961
+      value: -11.236
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -1139,27 +1139,27 @@ PrefabInstance:
       objectReference: {fileID: 4300000, guid: 7196b7619e1534b4fb1509f840296473, type: 3}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalScale.x
-      value: 1.931
+      value: 3.0005808
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalScale.y
-      value: 1.931
+      value: 3.0005808
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalScale.z
-      value: 1.931
+      value: 3.0005808
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -0.51913714
+      value: -0.603
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalPosition.y
-      value: -1.3449315
+      value: -1.228
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 1.076527
+      value: 1.158
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalRotation.w
@@ -1317,7 +1317,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -5834263240429949753, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: materialIndex
-      value: 1
+      value: 10
       objectReference: {fileID: 0}
     - target: {fileID: -5834263240429949753, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: materialData.diffuseColor.x
@@ -1346,7 +1346,7 @@ PrefabInstance:
     - target: {fileID: 2134935553394369027, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
-      objectReference: {fileID: 2100000, guid: cc41329f178bb1b459ad3a40de8118ee, type: 2}
+      objectReference: {fileID: 2100000, guid: ccb0b00a3747db84ab550d93e7453dc2, type: 2}
     - target: {fileID: 3933103036714393346, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_Name
       value: Red Box
@@ -1361,27 +1361,27 @@ PrefabInstance:
       objectReference: {fileID: 4300000, guid: 3587f44602ce32b45a0f4930835cdb44, type: 3}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalScale.x
-      value: 2.1549
+      value: 3.2722156
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalScale.y
-      value: 2.1549
+      value: 3.2722156
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalScale.z
-      value: 2.1549
+      value: 3.2722156
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 0.444
+      value: 0.41504
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalPosition.y
-      value: -1.496
+      value: -1.494
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0.923
+      value: 0.94745
       objectReference: {fileID: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalRotation.w
@@ -1451,15 +1451,15 @@ MonoBehaviour:
   shadowRaysOn: 1
   useOccluded: 1
   fov: 0
-  X_res: 500
-  Y_res: 250
+  X_res: 100
+  Y_res: 100
   rtCam: {fileID: 0}
   lastFrameMs: 0
   lastPrimariesMs: 0
   lastBounceMs: 0
   bvh: {fileID: 0}
-  num_bounces: 3
-  usingFPGA: 0
+  num_bounces: 10
+  usingFPGA: 1
   fpgaVgaOnly: 1
   fpgaPort: COM4
   fpgaBaud: 3000000
@@ -1490,7 +1490,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: -5834263240429949753, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: materialIndex
-      value: 5
+      value: 2
       objectReference: {fileID: 0}
     - target: {fileID: -5834263240429949753, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: materialData.diffuseColor.x
@@ -1519,7 +1519,7 @@ PrefabInstance:
     - target: {fileID: 2134935553394369027, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
-      objectReference: {fileID: 2100000, guid: 1388e0960eb876841ae40621d125f099, type: 2}
+      objectReference: {fileID: 2100000, guid: c1071d4c66bdfcd42b35862ba2e564b7, type: 2}
     - target: {fileID: 3933103036714393346, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_Name
       value: Back Wall
@@ -1599,7 +1599,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: -5834263240429949753, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: materialIndex
-      value: 6
+      value: 5
       objectReference: {fileID: 0}
     - target: {fileID: -5834263240429949753, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: materialData.diffuseColor.x
@@ -1628,7 +1628,7 @@ PrefabInstance:
     - target: {fileID: 2134935553394369027, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
-      objectReference: {fileID: 2100000, guid: edae18bf2c658734bb8cfc08e433f598, type: 2}
+      objectReference: {fileID: 2100000, guid: 006ee9a53d65c1f4391620109194b6e6, type: 2}
     - target: {fileID: 3933103036714393346, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_Name
       value: Floor
@@ -1737,12 +1737,12 @@ MonoBehaviour:
   - {fileID: 2100000, guid: ccb0b00a3747db84ab550d93e7453dc2, type: 2}
   materials:
   - diffuseColor: {x: 0, y: 0, z: 0}
-    emissionColor: {x: 0.10606774, y: 0.12349928, z: 0.19496846}
+    emissionColor: {x: 0.23270428, y: 0.23270428, z: 0.23270428}
     smoothness: 0
   - diffuseColor: {x: 0.32941175, y: 0.42741027, z: 0.8301887}
     emissionColor: {x: 0, y: 0, z: 0}
     smoothness: 255
-  - diffuseColor: {x: 1, y: 1, z: 1}
+  - diffuseColor: {x: 0.63522, y: 0.63522, z: 0.63522}
     emissionColor: {x: 0, y: 0, z: 0}
     smoothness: 255
   - diffuseColor: {x: 0.32164457, y: 0.735849, z: 0.34113657}
@@ -1753,7 +1753,7 @@ MonoBehaviour:
     smoothness: 0
   - diffuseColor: {x: 0.7798742, y: 0.33107856, z: 0.57899284}
     emissionColor: {x: 0, y: 0, z: 0}
-    smoothness: 235
+    smoothness: 255
   - diffuseColor: {x: 0.8627451, y: 0.19215682, z: 0.26274508}
     emissionColor: {x: 0, y: 0, z: 0}
     smoothness: 255

@@ -170,7 +170,7 @@ PrefabInstance:
     - target: {fileID: 7288493908670171697, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_Mesh
       value: 
-      objectReference: {fileID: 10207, guid: 0000000000000000e000000000000000, type: 0}
+      objectReference: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
     - target: {fileID: 8780947105556282954, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_LocalScale.x
       value: 0.1
@@ -247,6 +247,10 @@ PrefabInstance:
     - target: {fileID: 3933103036714393346, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_Name
       value: Yellow Box
+      objectReference: {fileID: 0}
+    - target: {fileID: 3933103036714393346, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
+      propertyPath: m_IsActive
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 7288493908670171697, guid: 93f5d952005d4fc4299b01dce813d271, type: 3}
       propertyPath: m_Mesh
@@ -539,7 +543,7 @@ Camera:
     height: 1
   near clip plane: 0.3
   far clip plane: 20
-  field of view: 60
+  field of view: 5
   orthographic: 0
   orthographic size: 5
   m_Depth: 0
@@ -1120,15 +1124,15 @@ MonoBehaviour:
   shadowRaysOn: 1
   useOccluded: 1
   fov: 0
-  X_res: 500
-  Y_res: 250
+  X_res: 100
+  Y_res: 100
   rtCam: {fileID: 0}
   lastFrameMs: 0
   lastPrimariesMs: 0
   lastBounceMs: 0
   bvh: {fileID: 0}
   num_bounces: 3
-  usingFPGA: 0
+  usingFPGA: 1
   fpgaVgaOnly: 1
   fpgaPort: COM4
   fpgaBaud: 3000000
@@ -1411,7 +1415,7 @@ MonoBehaviour:
   - diffuseColor: {x: 0.32941175, y: 0.42741027, z: 0.8301887}
     emissionColor: {x: 0, y: 0, z: 0}
     smoothness: 255
-  - diffuseColor: {x: 1, y: 1, z: 1}
+  - diffuseColor: {x: 0.63522, y: 0.63522, z: 0.63522}
     emissionColor: {x: 0, y: 0, z: 0}
     smoothness: 255
   - diffuseColor: {x: 0.32164457, y: 0.735849, z: 0.34113657}

@@ -1108,15 +1108,15 @@ MonoBehaviour:
   shadowRaysOn: 1
   useOccluded: 1
   fov: 0
-  X_res: 500
-  Y_res: 250
+  X_res: 100
+  Y_res: 100
   rtCam: {fileID: 0}
   lastFrameMs: 0
   lastPrimariesMs: 0
   lastBounceMs: 0
   bvh: {fileID: 0}
   num_bounces: 3
-  usingFPGA: 0
+  usingFPGA: 1
   fpgaVgaOnly: 1
   fpgaPort: COM4
   fpgaBaud: 3000000
