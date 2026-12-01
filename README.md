@@ -61,6 +61,12 @@ The pipeline keeps up to 64 rays in flight. Each ray owns a **slot** in `ray_slo
 
 The routing table lives in `ray_pipeline_routes.vh`. BVH traversal is about 90 % of the work, so there are two Box engines.
 
+The animation below shows the 64 slots, each colored by the engine its ray is in. A solid color means the ray is running in one of that engine's contexts. A pale color means it is waiting in that engine's queue. The outlined slot is followed hop by hop: Box ⇄ Triangle while it searches the BVH, Shade at each bounce, and Shadow for its shadow rays, until its pixel is sent.
+
+It is a schematic model (`docs/make_ray_slots_gif.py`), not a recording of the hardware. The routes, slot count and context counts follow the RTL. The pass times and hit rates are made up.
+
+![ray slots](docs/img/ray_slots.gif)
+
 ## Stage engine
 
 ![stage engine](docs/img/stage_engine.png)
@@ -177,7 +183,7 @@ There are several checks, each against a reference:
 | Assemble microcode | `python3 FPGA/tools/microcode_assembler.py` |
 | Lookup tables | `python3 FPGA/tools/generate_tables.py` |
 | FPGA build | Open `FPGA/FPGA.xpr` in Vivado. Pin constraints are in `constraints_nexys.xdc` |
-| Diagrams | `python docs/make_diagrams.py` (regenerates `docs/img/*.png`) |
+| Diagrams | `python docs/make_diagrams.py` (regenerates `docs/img/*.png`) and `python docs/make_ray_slots_gif.py` (regenerates `docs/img/ray_slots.gif`) |
 
 ## Repository layout
 
@@ -190,3 +196,45 @@ There are several checks, each against a reference:
 | `FPGA/microcode` | Stage-engine microcode programs |
 | `FPGA/tools` | Assembler, interpreter, reference models, vector generators |
 | `docs` | Diagram generator and images |
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| **AABB** | Axis-aligned bounding box: a box stored as its min and max corners. Every BVH node has one. |
+| **Any hit** | A traversal mode that stops at the first intersection it finds. Used for shadow rays, where the only question is whether something is in the way. |
+| **Bounce** | One step of a path: the ray hits a surface, picks up its color and light, and leaves in a new direction. |
+| **BVH** | Bounding volume hierarchy: a tree of boxes over the scene's triangles. A ray only tests the triangles whose boxes it passes through. |
+| **Busy bit** | One bit per register and flag of a context, set while an operation that writes it is still in flight. An instruction that reads or writes a busy register waits. |
+| **Closest hit** | A traversal mode that finds the nearest intersection along the ray. Used for camera and bounce rays. |
+| **Constants** | Fixed `float3` values stored next to a microcode program in its ROM (`*_constants.mem`). |
+| **Context** | A hardware thread inside a stage engine. Each one has its own PC, registers, flags and busy bits, and works on one ray slot at a time. |
+| **Emission** | The light a material gives off. A material with nonzero emission is a light source. |
+| **Entry / entry PC** | A named starting point in a microcode program (`.entry` in the `.asm`), such as `new` or `continue` in `box.asm`. A queue entry carries the PC where the ray resumes. |
+| **EXIT** | The microcode instruction that ends a pass: it frees the context and puts the ray's slot on the named exit queue. |
+| **Flag** | One of eight one-bit registers (`f0`–`f7`) per context, set by compares and used by branches. |
+| **IP** | Intellectual-property core: a prebuilt Xilinx block, here the Floating-Point IPs (add, multiply, divide, square root, integer-to-float). |
+| **Lane / lane mask** | A `float3` register has three lanes (x, y, z). A lane mask on the destination (`.x`, `.xy`, …) selects which lanes an instruction writes. |
+| **LBVH** | Linear BVH: a BVH built by sorting triangles by Morton code and splitting the sorted list (Karras, "Thinking Parallel"). |
+| **Leaf** | A BVH node that holds one triangle instead of two children. |
+| **Microcode** | The small programs (`FPGA/microcode/*.asm`) the stage engines run, assembled into ROM images. |
+| **Möller–Trumbore** | The ray/triangle intersection test used everywhere. It works from one vertex and two edges and returns the distance `t` and the barycentric coordinates `u, v`. |
+| **Morton code** | A number that interleaves the bits of a point's x, y and z. Sorting by it puts triangles that are close in space next to each other. |
+| **Next-event estimation** | Sending a shadow ray straight at a light at each bounce, instead of waiting for a bounce to hit a light by chance. Cuts noise a lot. |
+| **PC** | Program counter: the address in the program ROM of the next instruction a context will run. |
+| **Perturb** | Turning a reflected direction by a random angle inside a cone (`perturb.inc`, `PerturbDirection`). The cone gets wider as smoothness drops. |
+| **Queue** | A `slot_queue` FIFO between engines that holds `{ray slot, entry PC}` pairs. |
+| **RAND** | The microcode instruction that reads a random number from `random_server` (an xorshift generator). |
+| **Record** | A fixed-size block of scene data: triangle, BVH node, material, light or camera (see [Records](#records)). `LOAD` copies one into an engine's record buffer. |
+| **Reservation table** | The stage engine's schedule of future write-back clocks. An instruction only issues if its result's write-back clock is free, so there is at most one register write per clock. |
+| **Round-robin** | The issue policy: the engine cycles through its contexts and picks the next one that is ready. |
+| **Sample** | One full path traced for a pixel. A pixel's color is the average of its samples. |
+| **Shading normal** | The surface normal interpolated from the triangle's three vertex normals, which gives smooth shading. The face normal is the flat one from the triangle's edges. |
+| **Slab test** | The ray/box test: intersect the ray with the pair of planes on each axis and check that the three intervals overlap. |
+| **Slot** | One ray's entry in `ray_slot_memory`, holding its whole state. A slot belongs to a pixel from admission until it is released. |
+| **Smoothness** | A material byte from 0 to 255. 255 is a perfect mirror, and lower values give blurrier reflections. |
+| **Stack** | The per-slot list of BVH nodes still to visit (`stack_memory`, 64 entries), used by `PUSH` and `POP`. |
+| **Stage engine** | The multithreaded microcoded core (`stage_engine.v`) that all five pipeline engines are built from. |
+| **Swizzle** | Reordering a source operand's lanes as it is read, for example `.yzx`. |
+| **Tag** | The `{lane mask, register, context}` value carried with an operation through a floating-point IP, so the result can find where to write back. |
+| **Uniform** | A per-frame value fed to the engines, such as the root node index, light count, bounce count or camera vectors (`$name` in microcode, for example `$root_node`). |
+| **UART** | The serial link between PC and board, at 3 Mbaud. |
